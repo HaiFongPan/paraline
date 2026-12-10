@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Paraline 平行静读",
+    "description": "扩展名称（简体中文）。"
+  },
+  "extDescription": {
+    "message": "使用你自己的 OpenAI 兼容接口，逐段流式双语翻译网页文章主体，不破坏页面排版。",
+    "description": "扩展简介（简体中文）。"
+  },
+  "actionTitle": {
+    "message": "Paraline 平行静读（点击开启/关闭双语阅读）",
+    "description": "工具栏图标悬浮提示。"
+  }
+}

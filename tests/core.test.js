@@ -1,0 +1,188 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
+import {
+  endpointURL,
+  translate,
+  translateStream,
+  createThinkFilter,
+  resetCapabilityCache
+} from '../extension/api.js';
+import {
+  collectArticle,
+  translatedFragment,
+  safeTranslatedFragment,
+  renderStreamingFragment
+} from '../extension/article.js';
+
+function sseResponse(events) {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const evt of events) {
+        controller.enqueue(encoder.encode(evt));
+      }
+      controller.close();
+    }
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' }
+  });
+}
+
+test('兼容基础地址与完整地址，拒绝不安全的远程 HTTP', () => {
+  assert.equal(endpointURL('https://example.com/v1/'), 'https://example.com/v1/chat/completions');
+  assert.equal(endpointURL('https://example.com/v1/chat/completions'), 'https://example.com/v1/chat/completions');
+  assert.throws(() => endpointURL('http://example.com/v1'));
+  assert.equal(endpointURL('http://localhost:8000/v1'), 'http://localhost:8000/v1/chat/completions');
+});
+
+test('优先文章正文，排除侧栏元数据、相关文章卡片、导航、交互演示和代码块', () => {
+  const html = `
+    <main>
+      <nav><p>导航</p></nav>
+      <article class="BlogPostDetail__article">
+        <header class="DetailHero__hero">
+          <h1>标题</h1>
+          <ul class="DetailSidebar__sidebar">
+            <li class="DetailSidebar__item">Category Best practices</li>
+            <li class="DetailSidebar__item">Authors Alice, Bob</li>
+          </ul>
+        </header>
+        <div class="ArticleLayout__content">
+          <p>前言内容</p>
+          <h2>章节</h2>
+          <p>正文内容</p>
+          <section role="region" tabindex="0"><p>演示对话</p></section>
+          <div class="CodeBlock__block"><button>Copy</button><pre>const x = 1;</pre></div>
+          <p hidden>隐藏</p>
+        </div>
+        <section class="RelatedPosts__root">
+          <header class="RelatedPosts__header">
+            <h2>Related articles</h2>
+            <p>Explore more posts.</p>
+          </header>
+          <a href="/other" class="ResourceCard__card">
+            <h3>Other post</h3>
+            <p>Excerpt text.</p>
+          </a>
+        </section>
+      </article>
+      <p>相关文章</p>
+    </main>
+  `;
+  const doc = new JSDOM(html).window.document;
+  const { blocks, jobs } = collectArticle(doc);
+  assert.deepEqual(blocks.map(b => b.node.textContent.trim()), ['标题', '前言内容', '章节', '正文内容']);
+  assert.equal(jobs.length, 4);
+  assert.deepEqual(jobs.map(j => j.payload.html), ['标题', '前言内容', '章节', '正文内容']);
+  assert.equal(jobs[3].payload.context, '章节');
+});
+
+test('安全还原强调、链接、列表行内格式与不透明代码，流式与容错均不泄露非法 HTML', () => {
+  const doc = new JSDOM('<article><ul><li><strong>API</strong>: <em>read</em> <a href="https://example.com" onclick="bad()">docs</a> <code>x&lt;y</code></li></ul></article>').window.document;
+  const { blocks } = collectArticle(doc);
+  const part = blocks[0].parts[0];
+  assert.equal(blocks.length, 1);
+
+  const result = translatedFragment(part, part.html.replace('read', '阅读').replace('docs', '文档'), doc);
+  assert.equal(result.querySelector('strong').textContent, 'API');
+  assert.equal(result.querySelector('em').textContent, '阅读');
+  assert.equal(result.querySelector('a').href, 'https://example.com/');
+  assert.equal(result.querySelector('a').hasAttribute('onclick'), false);
+  assert.equal(result.querySelector('code').textContent, 'x<y');
+
+  assert.throws(() => translatedFragment(part, '丢了所有标记', doc), /不完整/);
+  assert.throws(() => translatedFragment(part, part.html + '<img src=x onerror=bad()>', doc), /额外 HTML/);
+
+  // 宽容模式允许偶发缺失装饰标签，但仍严格拒绝外部 HTML 注入。
+  const degraded = safeTranslatedFragment(part, '<i0>API</i0>：阅读 <i2>文档</i2> <i3></i3>', doc);
+  assert.equal(degraded.querySelector('strong').textContent, 'API');
+  assert.equal(degraded.querySelector('code').textContent, 'x<y');
+  assert.throws(() => safeTranslatedFragment(part, '<i0>API</i0><img src=x onerror=bad()>', doc), /额外 HTML/);
+
+  // 流式阶段自动隐藏半截未闭合标签。
+  const streaming = renderStreamingFragment(part, '<i0>API</i0>：阅读 <i2>文', doc);
+  assert.equal(streaming.textContent, 'API：阅读 文');
+  const partialTag = renderStreamingFragment(part, '<i0>API</i0>：正在输出<i', doc);
+  assert.equal(partialTag.textContent, 'API：正在输出');
+});
+
+test('长段拆分不丢文字，标签和 Unicode 字符保持完整', () => {
+  const text = '长段落😀。'.repeat(120);
+  const doc = new JSDOM(`<article><p><strong>${text}</strong> &amp; tail</p></article>`).window.document;
+  const { blocks, jobs } = collectArticle(doc, 180);
+  assert.ok(jobs.length > 1);
+  assert.equal(jobs.length, blocks[0].parts.length);
+  const result = blocks[0].parts.map(p => translatedFragment(p, p.html, doc).textContent).join('');
+  assert.equal(result, text + ' & tail');
+});
+
+test('嵌套列表和引用不重复提取', () => {
+  const doc = new JSDOM('<article><ul><li>父项目<ul><li>子项目</li></ul></li></ul><blockquote><p>引文</p></blockquote></article>').window.document;
+  assert.deepEqual(collectArticle(doc).blocks.map(b => b.parts.map(p => p.html).join('')), ['父项目', '子项目', '引文']);
+});
+
+test('默认携带 enable_thinking:false；400 不兼容时自动降级并缓存', async () => {
+  resetCapabilityCache();
+  const config = { endpoint: 'https://strict.example.com/v1', key: 'test-key', model: 'strict-model', language: '简体中文' };
+  const payload = { title: 'Title', section: 'Heading', context: '', id: 'b0p0', html: 'Hello' };
+  const seen = [];
+  const fetcher = async (url, init) => {
+    const body = JSON.parse(init.body);
+    seen.push(body);
+    if ('enable_thinking' in body) return new Response('unknown param', { status: 400 });
+    return Response.json({ choices: [{ message: { content: '你好' } }] });
+  };
+  assert.equal(await translate(config, payload, undefined, fetcher), '你好');
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].enable_thinking, false);
+  assert.equal('enable_thinking' in seen[1], false);
+
+  // 第二次请求直接走降级缓存，不再多发一次 400 请求。
+  assert.equal(await translate(config, payload, undefined, fetcher), '你好');
+  assert.equal(seen.length, 3);
+  assert.equal('enable_thinking' in seen[2], false);
+});
+
+test('流式翻译逐块回调、过滤跨分片 <think> 块并兼容 JSON 降级响应', async () => {
+  resetCapabilityCache();
+  const config = { endpoint: 'https://stream.example.com/v1', key: 'test-key', model: 'qwen3', language: '简体中文' };
+  const payload = { title: 'T', section: 'S', context: '', id: 'b0p0', html: 'Hello world' };
+  const deltas = [];
+  const result = await translateStream(config, payload, {
+    fetcher: async (url, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.stream, true);
+      assert.equal(body.enable_thinking, false);
+      return sseResponse([
+        'data: {"choices":[{"delta":{"content":"<thi"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"nk>内部思考过程</th"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"ink>\\n你好"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"，世界"}}]}\n\n',
+        'data: [DONE]\n\n'
+      ]);
+    },
+    onDelta: (chunk, full) => deltas.push({ chunk, full })
+  });
+  assert.equal(result, '你好，世界');
+  assert.deepEqual(deltas, [
+    { chunk: '你好', full: '你好' },
+    { chunk: '，世界', full: '你好，世界' }
+  ]);
+
+  // 兼容忽略 stream:true 的 JSON 代理。
+  const jsonDeltas = [];
+  const jsonRes = await translateStream(config, payload, {
+    fetcher: async () => Response.json({ choices: [{ message: { content: '你好世界' } }] }),
+    onDelta: (_chunk, full) => jsonDeltas.push(full)
+  });
+  assert.equal(jsonRes, '你好世界');
+  assert.deepEqual(jsonDeltas, ['你好世界']);
+
+  // ThinkFilter 直接单测。
+  const filter = createThinkFilter();
+  assert.equal(filter.push('普通开头'), '普通开头');
+  assert.equal(filter.push('继续'), '继续');
+});

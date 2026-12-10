@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Paraline",
+    "description": "Extension name shown in Chrome Web Store and browser toolbar."
+  },
+  "extDescription": {
+    "message": "Stream parallel bilingual article translations with your own OpenAI-compatible API. Article body only, zero layout breakage.",
+    "description": "Short extension description for Chrome Web Store."
+  },
+  "actionTitle": {
+    "message": "Paraline — Toggle bilingual reading",
+    "description": "Tooltip for the browser toolbar action icon."
+  }
+}

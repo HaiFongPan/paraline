@@ -14,10 +14,11 @@
 </section>
 <section id="provider-view" hidden aria-label="翻译服务">
 <button id="back-home" class="link back" hidden>‹ 返回概览</button>
-<div class="intro"><h2>翻译服务</h2><p>填写 OpenAI 兼容接口与密钥；默认自动关闭 Thinking 以提升翻译速度。</p></div>
+<div class="intro"><h2>翻译服务</h2><p>支持 OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages 接口。</p></div>
 <form id="settings">
 <fieldset id="fields" disabled>
-<div class="field"><label for="endpoint">接口地址 <span>Endpoint</span></label><input id="endpoint" type="url" placeholder="https://api.example.com/v1" required spellcheck="false"><p class="hint">也支持完整的 /chat/completions 地址</p></div>
+<div class="field"><label for="protocol">接口协议</label><select id="protocol" class="full-select"><option value="auto">自动识别（按地址后缀或域名）</option><option value="chat">OpenAI Chat Completions (/chat/completions)</option><option value="responses">OpenAI Responses (/responses)</option><option value="anthropic">Anthropic Messages (/messages)</option></select></div>
+<div class="field"><label for="endpoint">接口地址 <span>Endpoint</span></label><input id="endpoint" type="url" placeholder="https://api.openai.com/v1" required spellcheck="false"><p class="hint">支持 .../v1 基础地址，或完整 /chat/completions、/responses、/messages 地址</p></div>
 <div class="field"><label for="key">API Key</label><input id="key" type="password" placeholder="粘贴你的密钥" autocomplete="off" required></div>
 <div class="field"><div class="label-row"><label for="model">翻译模型</label><button id="fetch-models" type="button" class="link">获取模型</button></div>
 <div class="combobox"><div class="model-control"><input id="model" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="model-list" autocomplete="off" placeholder="输入模型名称，或从列表选择" required spellcheck="false"><button id="toggle-models" type="button" aria-label="展开模型列表" tabindex="-1">⌄</button></div><div id="model-list" role="listbox" aria-label="可用模型" hidden></div></div>

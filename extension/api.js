@@ -1,12 +1,48 @@
-export function endpointURL(value) {
+const PROTOCOLS = new Set(['auto', 'chat', 'responses', 'anthropic']);
+
+export function detectProtocol(value, protocol = 'auto') {
+  if (protocol && protocol !== 'auto' && PROTOCOLS.has(protocol)) return protocol;
+  const raw = String(value || '').trim();
+  if (!raw) return 'chat';
+  let url;
+  try { url = new URL(raw); } catch { return 'chat'; }
+  const path = url.pathname.replace(/\/+$/, '');
+  if (path.endsWith('/responses')) return 'responses';
+  if (path.endsWith('/messages')) return 'anthropic';
+  if (path.endsWith('/chat/completions')) return 'chat';
+  if (url.hostname === 'api.anthropic.com' || url.hostname.endsWith('.anthropic.com')) return 'anthropic';
+  return 'chat';
+}
+
+export function endpointURL(value, protocol = 'auto') {
   const url = new URL(value.trim());
   const local = ['localhost', '127.0.0.1'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) {
     throw new Error('请使用 HTTPS 地址，本地服务可使用 HTTP。');
   }
-  if (url.username || url.password || url.search || url.hash) throw new Error('接口地址不能包含账号、查询参数或片段。');
-  url.pathname = url.pathname.replace(/\/+$/, '');
-  if (!url.pathname.endsWith('/chat/completions')) url.pathname += '/chat/completions';
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error('接口地址不能包含账号、查询参数或片段。');
+  }
+  const resolved = detectProtocol(url.href, protocol);
+  let path = url.pathname.replace(/\/+$/, '');
+  if (resolved === 'responses') {
+    if (!path.endsWith('/responses')) path = `${path || '/v1'}/responses`;
+  } else if (resolved === 'anthropic') {
+    if (!path.endsWith('/messages')) path = `${path || '/v1'}/messages`;
+  } else {
+    if (!path.endsWith('/chat/completions')) path = `${path}/chat/completions`;
+  }
+  url.pathname = path;
+  return url.href;
+}
+
+export function modelsURL(value, protocol = 'auto') {
+  const target = endpointURL(value, protocol);
+  const url = new URL(target);
+  url.pathname = url.pathname
+    .replace(/\/chat\/completions$/, '/models')
+    .replace(/\/responses$/, '/models')
+    .replace(/\/messages$/, '/models');
   return url.href;
 }
 
@@ -90,7 +126,6 @@ export function createThinkFilter() {
             }
             break;
           }
-          // 保留末尾可能截断的 </think> 前缀，其余直接丢弃。
           if (buffer.length > closeTag.length) {
             buffer = buffer.slice(-(closeTag.length - 1));
           }
@@ -128,42 +163,83 @@ function httpError(status) {
   return error;
 }
 
-function buildMessages(config, payload, history) {
+function buildConversationTurns(payload, history) {
   const wrap = text => `<translate>\n${text}\n</translate>`;
   const wrappedHistory = history.map(msg =>
-    msg.role === 'user' ? { role: 'user', content: wrap(msg.content) } : msg
+    msg.role === 'user' ? { role: 'user', content: wrap(msg.content) } : { role: 'assistant', content: msg.content }
   );
   return [
-    { role: 'system', content: buildSystemPrompt(config, payload) },
     ...wrappedHistory,
     { role: 'user', content: wrap(payload.html) }
   ];
 }
 
-async function postChat(config, messages, { stream, signal, fetcher }) {
-  const url = endpointURL(config.endpoint);
-  const cacheKey = `${url}\0${config.model.trim()}`;
-  const send = includeNoThinking => {
-    const body = { model: config.model.trim(), stream, messages };
-    if (includeNoThinking) body.enable_thinking = false;
-    return fetcher(url, {
-      method: 'POST',
-      signal,
-      redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.key.trim()}` },
-      body: JSON.stringify(body)
-    });
-  };
+function buildAuthHeaders(protocol, key, includeJson = true) {
+  const headers = {};
+  if (includeJson) headers['Content-Type'] = 'application/json';
+  if (protocol === 'anthropic') {
+    headers['x-api-key'] = key.trim();
+    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-dangerous-direct-browser-access'] = 'true';
+  } else {
+    headers.Authorization = `Bearer ${key.trim()}`;
+  }
+  return headers;
+}
 
-  const tryNoThinking = !noThinkingUnsupported.has(cacheKey);
+function buildRequestBody(protocol, config, systemPrompt, turns, { stream, includeNoThinking }) {
+  const model = config.model.trim();
+  if (protocol === 'responses') {
+    return {
+      model,
+      stream,
+      instructions: systemPrompt,
+      input: turns
+    };
+  }
+  if (protocol === 'anthropic') {
+    return {
+      model,
+      max_tokens: 4096,
+      stream,
+      system: systemPrompt,
+      messages: turns
+    };
+  }
+  const body = {
+    model,
+    stream,
+    messages: [{ role: 'system', content: systemPrompt }, ...turns]
+  };
+  if (includeNoThinking) body.enable_thinking = false;
+  return body;
+}
+
+async function postModelRequest(config, payload, history, { stream, signal, fetcher }) {
+  const protocol = detectProtocol(config.endpoint, config.protocol);
+  const url = endpointURL(config.endpoint, config.protocol);
+  const systemPrompt = buildSystemPrompt(config, payload);
+  const turns = buildConversationTurns(payload, history);
+  const headers = buildAuthHeaders(protocol, config.key, true);
+  const cacheKey = `${url}\0${config.model.trim()}`;
+
+  const send = includeNoThinking => fetcher(url, {
+    method: 'POST',
+    signal,
+    redirect: 'error',
+    headers,
+    body: JSON.stringify(buildRequestBody(protocol, config, systemPrompt, turns, { stream, includeNoThinking }))
+  });
+
+  const tryNoThinking = protocol === 'chat' && !noThinkingUnsupported.has(cacheKey);
   let response = await send(tryNoThinking);
-  // 严格校验请求参数的 OpenAI 兼容服务端可能拒绝 enable_thinking，遇到 400 自动降级并缓存。
+  // 严格校验请求参数的 OpenAI Chat 兼容服务端可能拒绝 enable_thinking，遇到 400 自动降级并缓存。
   if (response.status === 400 && tryNoThinking) {
     noThinkingUnsupported.add(cacheKey);
     response = await send(false);
   }
   if (!response.ok) throw httpError(response.status);
-  return response;
+  return { response, protocol };
 }
 
 function finalizeText(raw) {
@@ -173,21 +249,100 @@ function finalizeText(raw) {
   return cleaned;
 }
 
+function extractResponsesJsonText(data) {
+  if (data?.status === 'incomplete' && data?.incomplete_details?.reason === 'max_output_tokens') {
+    throw new Error('OUTPUT_LIMIT · 译文被模型截断');
+  }
+  if (typeof data?.output_text === 'string' && data.output_text.trim()) {
+    return data.output_text;
+  }
+  if (Array.isArray(data?.output)) {
+    const parts = [];
+    for (const item of data.output) {
+      if (item?.type === 'message' && Array.isArray(item.content)) {
+        for (const block of item.content) {
+          if ((block?.type === 'output_text' || block?.type === 'text') && typeof block.text === 'string') {
+            parts.push(block.text);
+          }
+        }
+      }
+    }
+    return parts.join('');
+  }
+  return '';
+}
+
+function extractAnthropicJsonText(data) {
+  if (data?.stop_reason === 'max_tokens') throw new Error('OUTPUT_LIMIT · 译文被模型截断');
+  if (Array.isArray(data?.content)) {
+    return data.content
+      .filter(block => block?.type === 'text' && typeof block.text === 'string')
+      .map(block => block.text)
+      .join('');
+  }
+  return '';
+}
+
+function extractJsonResponse(protocol, data) {
+  if (protocol === 'responses') return extractResponsesJsonText(data);
+  if (protocol === 'anthropic') return extractAnthropicJsonText(data);
+  if (data?.choices?.[0]?.finish_reason === 'length') throw new Error('OUTPUT_LIMIT · 译文被模型截断');
+  return data?.choices?.[0]?.message?.content;
+}
+
+function extractStreamEvent(protocol, event, currentFullText) {
+  if (protocol === 'responses') {
+    if (event?.type === 'response.output_text.delta' && typeof event.delta === 'string') {
+      return { piece: event.delta };
+    }
+    if (event?.type === 'response.incomplete' && event?.response?.incomplete_details?.reason === 'max_output_tokens') {
+      return { truncated: true };
+    }
+    if (event?.type === 'response.failed' || event?.type === 'error') {
+      const msg = event?.error?.message || event?.response?.error?.message || '服务端返回错误';
+      return { error: msg };
+    }
+    // 某些代理只发 response.completed 而不发 delta 时兜底提取全文。
+    if (event?.type === 'response.completed' && !currentFullText && event.response) {
+      return { piece: extractResponsesJsonText(event.response) };
+    }
+    return {};
+  }
+
+  if (protocol === 'anthropic') {
+    if (event?.type === 'content_block_delta' && event?.delta?.type === 'text_delta' && typeof event.delta.text === 'string') {
+      return { piece: event.delta.text };
+    }
+    if (event?.type === 'message_delta' && event?.delta?.stop_reason === 'max_tokens') {
+      return { truncated: true };
+    }
+    if (event?.type === 'error') {
+      return { error: event?.error?.message || 'Anthropic 服务返回错误' };
+    }
+    return {};
+  }
+
+  const choice = event?.choices?.[0];
+  if (!choice) return {};
+  return {
+    piece: choice.delta?.content ?? choice.message?.content,
+    truncated: choice.finish_reason === 'length'
+  };
+}
+
 export async function translateStream(config, payload, { signal, fetcher = fetch, history = [], onDelta } = {}) {
   if (!config.key?.trim() || !config.model?.trim()) throw new Error('请先填写 Key 和模型。');
   if (!payload || typeof payload.html !== 'string' || !payload.html.trim()) {
     throw new Error('INVALID_BLOCK · 待翻译段落为空');
   }
-  const messages = buildMessages(config, payload, history);
-  const response = await postChat(config, messages, { stream: true, signal, fetcher });
+  const { response, protocol } = await postModelRequest(config, payload, history, { stream: true, signal, fetcher });
   const contentType = (response.headers?.get?.('content-type') || '').toLowerCase();
 
   // 兼容忽略 stream:true 直接返回 JSON 的代理服务。
   if (!response.body || (contentType.includes('application/json') && !contentType.includes('event-stream'))) {
     let data;
     try { data = await response.json(); } catch { throw new Error('BAD_RESPONSE · 接口未返回有效 JSON'); }
-    if (data?.choices?.[0]?.finish_reason === 'length') throw new Error('OUTPUT_LIMIT · 译文被模型截断');
-    const html = finalizeText(data?.choices?.[0]?.message?.content);
+    const html = finalizeText(extractJsonResponse(protocol, data));
     onDelta?.(html, html);
     return html;
   }
@@ -197,7 +352,8 @@ export async function translateStream(config, payload, { signal, fetcher = fetch
   const thinkFilter = createThinkFilter();
   let sseBuffer = '';
   let fullText = '';
-  let finishReason = null;
+  let truncated = false;
+  let streamError = null;
 
   const consumeLine = rawLine => {
     const line = rawLine.trim();
@@ -206,12 +362,11 @@ export async function translateStream(config, payload, { signal, fetcher = fetch
     if (!dataStr || dataStr === '[DONE]') return;
     let event;
     try { event = JSON.parse(dataStr); } catch { return; }
-    const choice = event?.choices?.[0];
-    if (!choice) return;
-    if (choice.finish_reason) finishReason = choice.finish_reason;
-    const piece = choice.delta?.content ?? choice.message?.content;
-    if (typeof piece === 'string' && piece) {
-      const visible = thinkFilter.push(piece);
+    const parsed = extractStreamEvent(protocol, event, fullText);
+    if (parsed.error) streamError = parsed.error;
+    if (parsed.truncated) truncated = true;
+    if (typeof parsed.piece === 'string' && parsed.piece) {
+      const visible = thinkFilter.push(parsed.piece);
       if (visible) {
         fullText += visible;
         onDelta?.(visible, fullText);
@@ -227,11 +382,13 @@ export async function translateStream(config, payload, { signal, fetcher = fetch
       const lines = sseBuffer.split(/\r?\n/);
       sseBuffer = lines.pop() ?? '';
       for (const line of lines) consumeLine(line);
+      if (streamError) throw new Error(`API_ERROR · ${streamError}`);
     }
     sseBuffer += decoder.decode();
     if (sseBuffer) {
       for (const line of sseBuffer.split(/\r?\n/)) consumeLine(line);
     }
+    if (streamError) throw new Error(`API_ERROR · ${streamError}`);
     const tail = thinkFilter.flush();
     if (tail) {
       fullText += tail;
@@ -241,7 +398,7 @@ export async function translateStream(config, payload, { signal, fetcher = fetch
     try { reader.releaseLock(); } catch {}
   }
 
-  if (finishReason === 'length') throw new Error('OUTPUT_LIMIT · 译文被模型截断');
+  if (truncated) throw new Error('OUTPUT_LIMIT · 译文被模型截断');
   return finalizeText(fullText);
 }
 
@@ -250,20 +407,19 @@ export async function translate(config, payload, signal, fetcher = fetch, histor
   if (!payload || typeof payload.html !== 'string' || !payload.html.trim()) {
     throw new Error('INVALID_BLOCK · 待翻译段落为空');
   }
-  const messages = buildMessages(config, payload, history);
-  const response = await postChat(config, messages, { stream: false, signal, fetcher });
+  const { response, protocol } = await postModelRequest(config, payload, history, { stream: false, signal, fetcher });
   let data;
   try { data = await response.json(); } catch { throw new Error('BAD_RESPONSE · 接口未返回有效 JSON'); }
-  if (data?.choices?.[0]?.finish_reason === 'length') throw new Error('OUTPUT_LIMIT · 译文被模型截断');
-  return finalizeText(data?.choices?.[0]?.message?.content);
+  return finalizeText(extractJsonResponse(protocol, data));
 }
 
 export async function fetchModels(config, signal, fetcher = fetch) {
   if (!config.key?.trim()) throw new Error('请先填写 API Key。');
-  const url = endpointURL(config.endpoint).replace(/\/chat\/completions$/, '/models');
+  const protocol = detectProtocol(config.endpoint, config.protocol);
+  const url = modelsURL(config.endpoint, config.protocol);
   const response = await fetcher(url, {
     method: 'GET', signal, redirect: 'error',
-    headers: { Authorization: `Bearer ${config.key.trim()}` }
+    headers: buildAuthHeaders(protocol, config.key, false)
   });
   if (!response.ok) {
     const hints = {401:'Key 无效或已过期',403:'无权获取模型列表',404:'该接口不提供模型列表，请手动填写模型',429:'请求过多或额度不足'};

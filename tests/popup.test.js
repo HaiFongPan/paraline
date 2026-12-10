@@ -35,7 +35,8 @@ test('单一模型框选择、搜索、手动输入及保存', async()=>{
     assert.equal($('model').value,'custom');
     assert.equal($('model-list').hidden,false);
     assert.equal($('model-list').querySelectorAll('[role=option]').length,2);
-    assert.equal(dom.window.document.querySelectorAll('select').length,1);
+    assert.equal($('model').tagName,'INPUT');
+    assert.equal($('model').getAttribute('role'),'combobox');
     input('model','model-b');
     assert.equal($('model-list').querySelectorAll('[role=option]').length,1);
     $('model').dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowDown'}));
@@ -204,6 +205,14 @@ test('设置页展示多语言选项与当前预置 Prompt，支持一键填入�
     await tick();
     assert.equal($('systemPrompt').value, '');
     assert.equal($('prompt-mode-badge').textContent, '生效中');
+
+    $('protocol').value = 'anthropic';
+    $('protocol').dispatchEvent(new win.Event('change', { bubbles: true }));
+    await tick();
+    assert.equal(storage.draft.values.protocol, 'anthropic');
+    $('settings').dispatchEvent(new win.Event('submit', { cancelable: true }));
+    await tick();
+    assert.equal(storage.config.protocol, 'anthropic');
   } finally {
     dom.window.close();
   }

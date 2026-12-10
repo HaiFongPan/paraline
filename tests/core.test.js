@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import {
+  detectProtocol,
   endpointURL,
+  modelsURL,
   translate,
   translateStream,
   createThinkFilter,
@@ -31,9 +33,23 @@ function sseResponse(events) {
   });
 }
 
-test('兼容基础地址与完整地址，拒绝不安全的远程 HTTP', () => {
+test('兼容 Chat / Responses / Anthropic 地址识别与补全，拒绝不安全的远程 HTTP', () => {
   assert.equal(endpointURL('https://example.com/v1/'), 'https://example.com/v1/chat/completions');
   assert.equal(endpointURL('https://example.com/v1/chat/completions'), 'https://example.com/v1/chat/completions');
+  assert.equal(endpointURL('https://example.com/v1/responses'), 'https://example.com/v1/responses');
+  assert.equal(endpointURL('https://example.com/v1', 'responses'), 'https://example.com/v1/responses');
+  assert.equal(endpointURL('https://example.com/v1/messages'), 'https://example.com/v1/messages');
+  assert.equal(endpointURL('https://api.anthropic.com'), 'https://api.anthropic.com/v1/messages');
+  assert.equal(endpointURL('https://api.anthropic.com/v1'), 'https://api.anthropic.com/v1/messages');
+  assert.equal(endpointURL('https://proxy.example.com/v1', 'anthropic'), 'https://proxy.example.com/v1/messages');
+
+  assert.equal(detectProtocol('https://example.com/v1/responses'), 'responses');
+  assert.equal(detectProtocol('https://example.com/v1/messages'), 'anthropic');
+  assert.equal(detectProtocol('https://api.anthropic.com/v1'), 'anthropic');
+  assert.equal(detectProtocol('https://example.com/v1', 'responses'), 'responses');
+  assert.equal(modelsURL('https://example.com/v1/responses'), 'https://example.com/v1/models');
+  assert.equal(modelsURL('https://api.anthropic.com'), 'https://api.anthropic.com/v1/models');
+
   assert.throws(() => endpointURL('http://example.com/v1'));
   assert.equal(endpointURL('http://localhost:8000/v1'), 'http://localhost:8000/v1/chat/completions');
 });
@@ -185,4 +201,100 @@ test('流式翻译逐块回调、过滤跨分片 <think> 块并兼容 JSON 降�
   const filter = createThinkFilter();
   assert.equal(filter.push('普通开头'), '普通开头');
   assert.equal(filter.push('继续'), '继续');
+});
+
+test('支持 OpenAI Responses API 流式与非流式翻译', async () => {
+  const config = { endpoint: 'https://api.openai.com/v1/responses', key: 'test-key', model: 'gpt-4.1-mini', language: '简体中文' };
+  const payload = { title: 'Doc', section: 'Intro', context: '', id: 'b0p0', html: 'Hello responses' };
+  const deltas = [];
+  const streamed = await translateStream(config, payload, {
+    history: [{ role: 'user', content: 'Prev' }, { role: 'assistant', content: '上文' }],
+    fetcher: async (url, init) => {
+      assert.equal(url, 'https://api.openai.com/v1/responses');
+      assert.equal(init.headers.Authorization, 'Bearer test-key');
+      const body = JSON.parse(init.body);
+      assert.equal(body.model, 'gpt-4.1-mini');
+      assert.equal(body.stream, true);
+      assert.match(body.instructions, /简体中文/);
+      assert.equal(body.input.length, 3);
+      assert.match(body.input[2].content, /Hello responses/);
+      return sseResponse([
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"你好，"}\n\n',
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Responses"}\n\n',
+        'event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n'
+      ]);
+    },
+    onDelta: (chunk, full) => deltas.push({ chunk, full })
+  });
+  assert.equal(streamed, '你好，Responses');
+  assert.deepEqual(deltas, [
+    { chunk: '你好，', full: '你好，' },
+    { chunk: 'Responses', full: '你好，Responses' }
+  ]);
+
+  const nonStream = await translate(
+    { endpoint: 'https://proxy.example.com/v1', protocol: 'responses', key: 'test-key', model: 'gpt-4.1-mini', language: '简体中文' },
+    payload,
+    undefined,
+    async (url, init) => {
+      assert.equal(url, 'https://proxy.example.com/v1/responses');
+      assert.equal(JSON.parse(init.body).stream, false);
+      return Response.json({
+        status: 'completed',
+        output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '非流式译文' }] }]
+      });
+    }
+  );
+  assert.equal(nonStream, '非流式译文');
+});
+
+test('支持 Anthropic Messages API 流式与非流式翻译并携带正确请求头', async () => {
+  const config = { endpoint: 'https://api.anthropic.com/v1', key: 'ant-key', model: 'claude-sonnet-4-5', language: '简体中文' };
+  const payload = { title: 'Doc', section: 'Intro', context: '', id: 'b0p0', html: 'Hello Claude' };
+  const deltas = [];
+  const streamed = await translateStream(config, payload, {
+    fetcher: async (url, init) => {
+      assert.equal(url, 'https://api.anthropic.com/v1/messages');
+      assert.equal(init.headers['x-api-key'], 'ant-key');
+      assert.equal(init.headers['anthropic-version'], '2023-06-01');
+      assert.equal(init.headers['anthropic-dangerous-direct-browser-access'], 'true');
+      assert.equal(init.headers.Authorization, undefined);
+      const body = JSON.parse(init.body);
+      assert.equal(body.model, 'claude-sonnet-4-5');
+      assert.equal(body.max_tokens, 4096);
+      assert.equal(body.stream, true);
+      assert.match(body.system, /简体中文/);
+      assert.equal(body.messages.length, 1);
+      return sseResponse([
+        'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"skip me"}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"你好，"}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Claude"}}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n'
+      ]);
+    },
+    onDelta: (chunk, full) => deltas.push({ chunk, full })
+  });
+  assert.equal(streamed, '你好，Claude');
+  assert.deepEqual(deltas, [
+    { chunk: '你好，', full: '你好，' },
+    { chunk: 'Claude', full: '你好，Claude' }
+  ]);
+
+  const nonStream = await translate(
+    { endpoint: 'https://proxy.example.com/v1/messages', key: 'ant-key', model: 'claude-haiku-4-5', language: '简体中文' },
+    payload,
+    undefined,
+    async (url, init) => {
+      assert.equal(url, 'https://proxy.example.com/v1/messages');
+      assert.equal(init.headers['x-api-key'], 'ant-key');
+      return Response.json({
+        stop_reason: 'end_turn',
+        content: [
+          { type: 'thinking', thinking: 'internal' },
+          { type: 'text', text: '非流式 Claude 译文' }
+        ]
+      });
+    }
+  );
+  assert.equal(nonStream, '非流式 Claude 译文');
 });

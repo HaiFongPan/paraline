@@ -1,7 +1,8 @@
 import { endpointURL, fetchModels, DEFAULT_SYSTEM_PROMPT, buildSystemPrompt } from './api.js';
 import { LANGUAGES } from './languages.js';
 const $ = id => document.getElementById(id);
-const fields = ['endpoint', 'key', 'model', 'language', 'systemPrompt'];
+const fields = ['protocol', 'endpoint', 'key', 'model', 'language', 'systemPrompt'];
+const defaults = { protocol: 'auto', language: '简体中文' };
 let tabId, isOptionsTab = false, config, modelRequest, pending;
 let models = [];
 let activeIndex = -1;
@@ -74,8 +75,9 @@ $('home-language').addEventListener('change', async () => {
   } catch (error) { paintHome(); tell(`语言保存失败：${error.message}`); }
 });
 
-const values = () => Object.fromEntries(fields.map(id => [id, $(id).value.trim()]));
-const isSaved = () => config && fields.every(id => values()[id] === (config[id] || ''));
+const values = () => Object.fromEntries(fields.map(id => [id, ($(id)?.value ?? defaults[id] ?? '').trim()]));
+const fieldValue = (obj, id) => (obj?.[id] ?? defaults[id] ?? '');
+const isSaved = () => config && fields.every(id => values()[id] === fieldValue(config, id));
 
 function persistDraft() {
   const draft = { values: values(), models, pending };
@@ -158,7 +160,7 @@ async function loadModels() {
 }
 
 async function resetReaderForConfig(next) {
-  if (isOptionsTab || !tabId || !config || fields.every(id => (config[id] || '') === (next[id] || ''))) return;
+  if (isOptionsTab || !tabId || !config || fields.every(id => fieldValue(config, id) === fieldValue(next, id))) return;
   let state;
   try { state = await chrome.tabs.sendMessage(tabId, { type: 'status' }); } catch { return; }
   if (state?.total) paintReader(await chrome.tabs.sendMessage(tabId, { type: 'restore' }));
@@ -184,7 +186,7 @@ async function authorize(action) {
   try {
     const current = values();
     if (!current.key) throw new Error('请先填写 API Key。');
-    const origin = `${new URL(endpointURL(current.endpoint)).origin}/*`;
+    const origin = `${new URL(endpointURL(current.endpoint, current.protocol)).origin}/*`;
     pending = action;
     // 授权窗口可能关闭弹窗，因此先落盘；重开后根据授权状态继续操作。
     await persistDraft();
@@ -211,7 +213,7 @@ async function init() {
     config = stored.config;
     const draft = stored.draft;
     const initial = draft?.values || config;
-    if (initial) fields.forEach(id => { $(id).value = initial[id] || ''; });
+    if (initial) fields.forEach(id => { if ($(id)) $(id).value = fieldValue(initial, id); });
     models = draft?.models || []; pending = draft?.pending;
     if (models.length) $('model-status').textContent = `已获取 ${models.length} 个模型，可输入关键词筛选。`;
     $('draft-status').textContent = isSaved() ? '设置已保存' : draft ? '已恢复暂存内容' : '输入会自动暂存到本机';
@@ -223,7 +225,7 @@ async function init() {
     showView(!config || pending ? 'provider' : 'home');
     if (pending) {
       const action = pending; const snapshot = values();
-      const allowed = await chrome.permissions.contains({ origins: [`${new URL(endpointURL(snapshot.endpoint)).origin}/*`] });
+      const allowed = await chrome.permissions.contains({ origins: [`${new URL(endpointURL(snapshot.endpoint, snapshot.protocol)).origin}/*`] });
       if (pending !== action || fields.some(id => values()[id] !== snapshot[id])) return;
       if (allowed) { if (pending === 'models') await loadModels(); else await saveConfig(); }
       else { pending = undefined; await persistDraft(); $('provider-status').textContent = '输入已恢复，请再次点击以授权接口'; }
@@ -233,8 +235,13 @@ async function init() {
 
 $('settings').addEventListener('input', event => {
   if (!initialized) return;
-  if (['endpoint', 'key'].includes(event.target.id)) resetModels();
+  if (['endpoint', 'key', 'protocol'].includes(event.target.id)) resetModels();
   if (event.target.id === 'systemPrompt') paintPromptPreview();
+  void persistDraft();
+});
+$('protocol')?.addEventListener('change', () => {
+  if (!initialized) return;
+  resetModels();
   void persistDraft();
 });
 $('use-default-prompt')?.addEventListener('click', () => {

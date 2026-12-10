@@ -24,7 +24,7 @@ Paraline ("Paraline 平行静读") is a bring-your-own-key (BYOK) browser extens
 
 - **`storage`**: Save your API configuration, model selection, target language, and custom prompt locally.
 - **`activeTab` & `scripting`**: Inject the article reader script into the currently active tab **only when you click the toolbar icon**.
-- **`optional_host_permissions` (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`)**: Requested on demand **only for the specific origin of the API endpoint you configure**, so the extension can call `/models` and `/chat/completions`.
+- **`optional_host_permissions` (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`)**: Requested on demand **only for the specific origin of the API endpoint you configure**, so the extension can call `/models` and `/chat/completions`, `/responses`, or `/messages`.
 
 ## 5. Contact
 

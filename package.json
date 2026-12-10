@@ -1,7 +1,7 @@
 {
   "name": "paraline",
-  "version": "1.5.0",
-  "description": "Paraline — Stream parallel bilingual article translations using your own OpenAI-compatible API.",
+  "version": "1.6.0",
+  "description": "Paraline — Stream parallel bilingual article translations using OpenAI Chat/Responses or Anthropic APIs.",
   "license": "MIT",
   "private": true,
   "type": "module",

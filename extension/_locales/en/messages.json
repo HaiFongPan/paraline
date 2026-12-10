@@ -4,7 +4,7 @@
     "description": "Extension name shown in Chrome Web Store and browser toolbar."
   },
   "extDescription": {
-    "message": "Stream parallel bilingual article translations with your own OpenAI-compatible API. Article body only, zero layout breakage.",
+    "message": "Stream parallel bilingual article translations with OpenAI Chat/Responses or Anthropic APIs. Article body only, zero layout breakage.",
     "description": "Short extension description for Chrome Web Store."
   },
   "actionTitle": {

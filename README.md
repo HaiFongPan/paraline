@@ -14,9 +14,8 @@ Stream parallel bilingual article translations using your own OpenAI-compatible 
 
 ## Highlights
 
-- **Bring Your Own OpenAI-Compatible API**: Works with OpenAI, OpenRouter, SiliconFlow, DeepSeek, DashScope, LiteLLM, or local servers like Ollama and vLLM (HTTPS or local `localhost` / `127.0.0.1`).
-- **Auto-Disable Thinking for Speed**: Sends `enable_thinking: false` by default to prevent reasoning models (e.g. Qwen3) from stalling on long thinking chains, with automatic HTTP 400 fallback & capability caching for strict OpenAI endpoints. Also strips stray `<think>…</think>` blocks.
-- **True Paragraph-by-Paragraph Streaming**: Each paragraph streams independently over SSE (up to 3 concurrent requests, prioritized top-to-bottom within the viewport) so words appear immediately as you read.
+- **Multi-Protocol BYOK API**: Supports **OpenAI Chat Completions** (`/chat/completions`), **OpenAI Responses** (`/responses`), and **Anthropic Messages** (`/messages`) — auto-detected by endpoint path/host or selectable in Settings. Works with cloud providers and local servers (`localhost` / `127.0.0.1`).
+- **Fast Paragraph-by-Paragraph Streaming**: Each paragraph streams independently over SSE (up to 3 concurrent requests, prioritized top-to-bottom within the viewport) with low first-token latency (automatically suppresses unnecessary reasoning overhead where supported).
 - **Article Body Only**: Extracts the main article (`<article>` / `<main>`) while filtering out navigation, sidebars, metadata lists, code blocks, and related-post cards.
 - **Zero Layout Breakage**: Mounts closed Shadow DOM `<span>` hosts inside original text blocks so parent CSS Grid / Flexbox layouts, prose `max-width`, and adjacent-sibling selectors remain intact. Preserves inline bold, italic, links, and opaque `<code>` tags safely without executing untrusted HTML.
 - **One-Click Toggle (Dia & Chrome Friendly)**: No popup chrome window — click the toolbar icon to toggle bilingual reading immediately; configuration opens in a clean dedicated tab, with quick language switching and settings access in the floating status pill.
@@ -67,10 +66,10 @@ git push origin v1.5.0
 
 ## 简体中文说明
 
-**Paraline 平行静读** 是一款使用你自己的 OpenAI 兼容接口的网页文章双语阅读扩展：
+**Paraline 平行静读** 是一款使用你自己的大模型接口的网页文章双语阅读扩展：
 
-- **默认关闭 Thinking 提速**：自动携带 `enable_thinking: false`（不兼容的严格接口自动降级并缓存），大幅缩短 Qwen3 等推理模型的首字延迟；并兜底过滤 `<think>…</think>`。
-- **逐段流式输出**：每段独立走 SSE 流式翻译（并发 3、视口内从上到下优先），边读边流畅展开，离屏不抢占请求。
+- **三协议自带接口（BYOK）**：支持 **OpenAI Chat Completions**（`/chat/completions`）、**OpenAI Responses**（`/responses`）与 **Anthropic Messages**（`/messages`），可按地址自动识别或在设置页手动选择，兼容云端服务与本机模型。
+- **极速逐段流式输出**：每段独立走 SSE 流式翻译（并发 3、视口内从上到下优先），低首字延迟、边读边流畅展开，离屏不抢占请求。
 - **只译文章主体、不破坏排版**：精准过滤导航、侧栏元信息、代码块和相关文章卡片；译文以封闭 Shadow DOM 挂在原块元素内部，不破坏页面 Grid/Flex 布局，保留链接、加粗、斜体与行内代码。
 - **一键直达无小窗**：移除 `default_popup`，点击工具栏图标直接开启/关闭翻译（在 Dia 浏览器中彻底避免带交通灯的弹窗）；设置页以独立标签页打开，支持 **12 种目标语言**，可直接查看并微调预置默认 Prompt 与完整系统提示词。
 - **隐私与安全**：无任何第三方中转或统计，API Key 仅保存在本机 `chrome.storage.local`；详见 [PRIVACY.md](./PRIVACY.md)。

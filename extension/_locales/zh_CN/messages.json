@@ -4,7 +4,7 @@
     "description": "扩展名称（简体中文）。"
   },
   "extDescription": {
-    "message": "使用你自己的 OpenAI 兼容接口，逐段流式双语翻译网页文章主体，不破坏页面排版。",
+    "message": "支持 OpenAI Chat/Responses 与 Anthropic 接口，逐段流式双语翻译网页文章主体，不破坏页面排版。",
     "description": "扩展简介（简体中文）。"
   },
   "actionTitle": {

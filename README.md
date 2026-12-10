@@ -2,11 +2,19 @@
 
 Stream parallel bilingual article translations using your own OpenAI-compatible API. Clean article-body focus, paragraph-by-paragraph streaming, zero layout breakage, and zero runtime dependencies.
 
-[简体中文说明](#简体中文说明) · [Privacy Policy](./PRIVACY.md)
+[简体中文说明](#简体中文说明) · [Privacy Policy](./PRIVACY.md) · [Releases](https://github.com/HaiFongPan/paraline/releases)
+
+<p align="center">
+  <img src="store-assets/screenshot-1-bilingual-reading.png" alt="Paraline Parallel Bilingual Reading" width="100%">
+</p>
+
+<p align="center">
+  <img src="store-assets/screenshot-2-settings-prompt.png" alt="Paraline Settings, 12 Languages, and Transparent Prompt" width="100%">
+</p>
 
 ## Highlights
 
-- **Bring Your Own OpenAI-Compatible API**: Works with OpenAI, OpenRouter, SiliconFlow, DeepSeek, DashScope, Ollama, vLLM, LiteLLM, or any `/v1/chat/completions` endpoint (HTTPS or local `localhost` / `127.0.0.1`).
+- **Bring Your Own OpenAI-Compatible API**: Works with OpenAI, OpenRouter, SiliconFlow, DeepSeek, DashScope, LiteLLM, or local servers like Ollama and vLLM (HTTPS or local `localhost` / `127.0.0.1`).
 - **Auto-Disable Thinking for Speed**: Sends `enable_thinking: false` by default to prevent reasoning models (e.g. Qwen3) from stalling on long thinking chains, with automatic HTTP 400 fallback & capability caching for strict OpenAI endpoints. Also strips stray `<think>…</think>` blocks.
 - **True Paragraph-by-Paragraph Streaming**: Each paragraph streams independently over SSE (up to 3 concurrent requests, prioritized top-to-bottom within the viewport) so words appear immediately as you read.
 - **Article Body Only**: Extracts the main article (`<article>` / `<main>`) while filtering out navigation, sidebars, metadata lists, code blocks, and related-post cards.
@@ -16,12 +24,13 @@ Stream parallel bilingual article translations using your own OpenAI-compatible 
 
 ## Installation (Unpacked / Development)
 
-1. Open `chrome://extensions` in Chrome or Dia and enable **Developer mode**.
-2. Click **Load unpacked** and select the `extension/` directory (or run `npm run package` and load `paraline/`).
-3. Click the **Paraline** toolbar icon to open Settings, enter your API Endpoint and Key, fetch or enter a model, and save.
-4. Open any article page and click the **Paraline** icon to start streaming bilingual reading; click again to restore the original page.
+1. Download the latest `paraline.zip` from [Releases](https://github.com/HaiFongPan/paraline/releases) and unzip it (or clone this repo and use `extension/`).
+2. Open `chrome://extensions` in Chrome or Dia and enable **Developer mode**.
+3. Click **Load unpacked** and select the unzipped folder (or `extension/`).
+4. Click the **Paraline** toolbar icon to open Settings, enter your API Endpoint and Key, fetch or enter a model, and save.
+5. Open any article page and click the **Paraline** icon to start streaming bilingual reading; click again to restore the original page.
 
-## Development & Packaging (Chrome Web Store)
+## Development & Release Automation
 
 ```sh
 npm ci
@@ -33,6 +42,26 @@ npm run package
 `npm run package` outputs:
 - `paraline/`: ready-to-load unpacked extension directory
 - `paraline.zip`: clean zip archive with `manifest.json` at the root, ready for Chrome Web Store upload
+
+### Automated GitHub Release & Chrome Web Store Publishing
+
+- **CI** (`.github/workflows/ci.yml`): Runs tests, syntax checks, and builds `paraline.zip` on every push to `main` and pull request.
+- **Release** (`.github/workflows/release.yml`): Triggered on pushing a version tag `v*` (matching `extension/manifest.json` and `package.json`) or via manual `workflow_dispatch`:
+  1. Verifies version consistency, runs `npm test` & `npm run check`, and packages `paraline-vX.Y.Z.zip` + `SHA256SUMS.txt`.
+  2. Creates a GitHub Release with auto-generated release notes and attached zip archives.
+  3. *(Optional)* Automatically uploads & publishes to the Chrome Web Store when the following repository Secrets are configured:
+     - `CHROME_EXTENSION_ID`
+     - `CHROME_CLIENT_ID`
+     - `CHROME_CLIENT_SECRET`
+     - `CHROME_REFRESH_TOKEN`
+
+Release a new version:
+
+```sh
+# 1. Bump version in extension/manifest.json & package.json, then commit
+git tag v1.5.0
+git push origin v1.5.0
+```
 
 ---
 

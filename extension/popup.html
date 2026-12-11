@@ -3,46 +3,46 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/png" href="icons/icon32.png"><link rel="stylesheet" href="popup.css"><title>Paraline · 设置</title></head>
 <body>
 <div class="shell">
-<header><div class="brand"><img class="brand-icon" src="icons/icon48.png" alt="" width="26" height="26"><h1>Paraline</h1></div><span class="tag">平行静读 · 双语文章阅读</span></header>
+<header><div class="brand"><img class="brand-icon" src="icons/icon48.png" alt="" width="26" height="26"><h1>Paraline</h1></div><span class="tag">平行静读</span></header>
 <main>
 <section id="home-view" hidden aria-label="阅读">
-<div class="intro home-intro"><h2>已准备就绪</h2><p>在任意外文文章页点击工具栏「Paraline」图标，即可一键开启或关闭逐段双语阅读。</p></div>
+<div class="intro home-intro"><p>点击工具栏图标即可开启或关闭当前文章的双语阅读。</p></div>
 <div class="service-summary"><div><span class="summary-label">当前模型</span><strong id="current-model"></strong></div><button id="open-provider" class="link">修改服务 ›</button></div>
-<button id="draft-notice" class="draft-notice" hidden>有未保存的服务设置 · 继续编辑</button>
-<div class="language-row home-language"><label for="home-language">默认目标语言</label><select id="home-language"><option>简体中文</option><option>繁體中文</option><option>English</option><option>日本語</option><option>한국어</option><option>Français</option><option>Deutsch</option><option>Español</option><option>Português</option><option>Русский</option><option>Italiano</option><option>العربية</option></select></div>
-<div class="reader"><div class="actions"><button id="start" class="primary">开启双语阅读</button></div><div class="reader-bottom"><p id="status" role="status" aria-live="polite">点击工具栏图标即可直接翻译当前文章，无需弹出小窗。</p><button id="restore" class="link">恢复原文</button></div></div>
+<button id="draft-notice" class="draft-notice" hidden>有未保存的草稿 · 继续编辑</button>
+<div class="language-row home-language"><label for="home-language">目标语言</label><select id="home-language"><option>简体中文</option><option>繁體中文</option><option>English</option><option>日本語</option><option>한국어</option><option>Français</option><option>Deutsch</option><option>Español</option><option>Português</option><option>Русский</option><option>Italiano</option><option>العربية</option></select></div>
+<div class="reader"><div class="actions"><button id="start" class="primary">开启双语阅读</button></div><div class="reader-bottom"><p id="status" role="status" aria-live="polite"></p><button id="restore" class="link">恢复原文</button></div></div>
 </section>
 <section id="provider-view" hidden aria-label="翻译服务">
-<button id="back-home" class="link back" hidden>‹ 返回概览</button>
-<div class="intro"><h2>翻译服务</h2><p>支持 OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages 接口。</p></div>
+<button id="back-home" class="link back" hidden>‹ 返回</button>
+<div class="intro"><h2>翻译服务</h2></div>
 <form id="settings">
 <fieldset id="fields" disabled>
-<div class="field"><label for="protocol">接口协议</label><select id="protocol" class="full-select"><option value="auto">自动识别（按地址后缀或域名）</option><option value="chat">OpenAI Chat Completions (/chat/completions)</option><option value="responses">OpenAI Responses (/responses)</option><option value="anthropic">Anthropic Messages (/messages)</option></select></div>
-<div class="field"><label for="endpoint">接口地址 <span>Endpoint</span></label><input id="endpoint" type="url" placeholder="https://api.openai.com/v1" required spellcheck="false"><p class="hint">支持 .../v1 基础地址，或完整 /chat/completions、/responses、/messages 地址</p></div>
-<div class="field"><label for="key">API Key</label><input id="key" type="password" placeholder="粘贴你的密钥" autocomplete="off" required></div>
+<div class="field"><label for="protocol">接口协议</label><select id="protocol" class="full-select"><option value="auto">自动识别</option><option value="chat">OpenAI Chat Completions</option><option value="responses">OpenAI Responses</option><option value="anthropic">Anthropic Messages</option></select></div>
+<div class="field"><label for="endpoint">接口地址</label><input id="endpoint" type="url" placeholder="https://api.openai.com/v1" required spellcheck="false"></div>
+<div class="field"><label for="key">API Key</label><input id="key" type="password" placeholder="sk-..." autocomplete="off" required></div>
 <div class="field"><div class="label-row"><label for="model">翻译模型</label><button id="fetch-models" type="button" class="link">获取模型</button></div>
-<div class="combobox"><div class="model-control"><input id="model" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="model-list" autocomplete="off" placeholder="输入模型名称，或从列表选择" required spellcheck="false"><button id="toggle-models" type="button" aria-label="展开模型列表" tabindex="-1">⌄</button></div><div id="model-list" role="listbox" aria-label="可用模型" hidden></div></div>
-<p id="model-status" class="hint" role="status" aria-live="polite">可获取列表，也可直接输入模型名称。</p></div>
+<div class="combobox"><div class="model-control"><input id="model" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="model-list" autocomplete="off" placeholder="输入或选择模型" required spellcheck="false"><button id="toggle-models" type="button" aria-label="展开模型列表" tabindex="-1"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div id="model-list" role="listbox" aria-label="可用模型" hidden></div></div>
+<p id="model-status" class="hint" role="status" aria-live="polite"></p></div>
 <div class="field prompt-field">
-<div class="label-row"><label for="systemPrompt">System Prompt <span>可选</span></label><div class="prompt-actions"><button id="use-default-prompt" type="button" class="link">填入预置微调</button><span class="dot-sep" aria-hidden="true">·</span><button id="reset-prompt" type="button" class="link">恢复默认</button></div></div>
-<textarea id="systemPrompt" rows="3" maxlength="8000" placeholder="留空则使用下方预置默认 Prompt；也可填写自定义翻译风格与术语要求。"></textarea>
+<div class="label-row"><label for="systemPrompt">System Prompt <span>可选</span></label><div class="prompt-actions"><button id="use-default-prompt" type="button" class="link">填入微调</button><span class="dot-sep" aria-hidden="true">·</span><button id="reset-prompt" type="button" class="link">恢复默认</button></div></div>
+<textarea id="systemPrompt" rows="3" maxlength="8000" placeholder="留空使用下方预置 Prompt"></textarea>
 <div class="preset-prompt">
-<div class="preset-head"><span>当前预置默认 Prompt</span><em id="prompt-mode-badge">生效中</em></div>
+<div class="preset-head"><span>预置 Prompt</span><em id="prompt-mode-badge">默认</em></div>
 <pre id="default-prompt-preview"></pre>
 </div>
 <details class="full-prompt-details">
-<summary>查看发给模型的完整系统提示词（含目标语言与格式协议）</summary>
+<summary>完整系统提示词</summary>
 <pre id="full-prompt-preview"></pre>
 </details>
 </div>
 <input id="language" type="hidden" value="简体中文">
-<div class="save-row"><span id="draft-status">输入会自动暂存到本机</span><button id="save" type="submit" class="secondary">保存设置</button></div>
+<div class="save-row"><span id="draft-status"></span><button id="save" type="submit" class="secondary">保存设置</button></div>
 </fieldset>
 </form>
 <p id="provider-status" class="hint" role="status" aria-live="polite"></p>
 </section>
 </main>
-<footer><span aria-hidden="true">⌁</span> 密钥仅存本机 · 正文仅发送到你指定的接口</footer>
+<footer>配置仅存本机</footer>
 </div>
 <script src="popup.js" type="module"></script>
 </body></html>

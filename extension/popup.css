@@ -176,6 +176,10 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.hint:empty {
+  display: none;
+}
+
 .label-row {
   display: flex;
   align-items: center;
@@ -198,24 +202,31 @@ button:disabled {
 }
 
 .model-control {
-  display: flex;
-  align-items: center;
   position: relative;
+  margin-top: 5px;
 }
 
 .model-control input {
-  padding-right: 35px;
+  margin-top: 0;
+  padding-right: 36px;
 }
 
 .model-control button {
   position: absolute;
-  right: 4px;
-  top: 5px;
+  right: 2px;
+  top: 0;
   width: 30px;
-  padding: 5px;
+  height: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
-  font-size: 19px;
   color: var(--muted);
+}
+
+.model-control button:hover {
+  color: var(--ink);
 }
 
 #model-list {
@@ -309,6 +320,10 @@ button:disabled {
 .reader {
   border-top: 1px solid var(--line);
   padding-top: 12px;
+}
+
+.reader:has(#start[hidden]):has(#restore[hidden]):has(#status:empty) {
+  display: none;
 }
 
 .actions {

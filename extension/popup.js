@@ -38,7 +38,7 @@ function paintPromptPreview() {
   const lang = $('language')?.value || config?.language || '简体中文';
   if (defaultPreview) defaultPreview.textContent = DEFAULT_SYSTEM_PROMPT;
   if (badge) {
-    badge.textContent = custom ? '已自定义覆盖' : '生效中';
+    badge.textContent = custom ? '已覆盖' : '默认';
     badge.dataset.custom = String(Boolean(custom));
   }
   if (fullPreview) {
@@ -71,8 +71,8 @@ $('home-language').addEventListener('change', async () => {
     $('language').value = next.language;
     await persistDraft();
     paintHome();
-    tell(isOptionsTab ? '默认目标语言已保存，回到文章页点击插件图标即可开始翻译。' : '语言已保存，点击开启双语阅读');
-  } catch (error) { paintHome(); tell(`语言保存失败：${error.message}`); }
+    tell(isOptionsTab ? '目标语言已保存' : '语言已保存');
+  } catch (error) { paintHome(); tell(`保存失败：${error.message}`); }
 });
 
 const values = () => Object.fromEntries(fields.map(id => [id, ($(id)?.value ?? defaults[id] ?? '').trim()]));
@@ -83,8 +83,8 @@ function persistDraft() {
   const draft = { values: values(), models, pending };
   // 逐次排队，避免快速输入时旧值覆盖新值；不依赖弹窗关闭事件。
   draftWrites = draftWrites.catch(() => {}).then(() => chrome.storage.local.set({ draft }));
-  draftWrites.then(() => { paintHome(); $('draft-status').textContent = isSaved() ? '设置已保存' : '草稿已暂存'; }, () => {
-    $('draft-status').textContent = '暂存失败，请重试';
+  draftWrites.then(() => { paintHome(); $('draft-status').textContent = isSaved() ? '已保存' : '未保存'; }, () => {
+    $('draft-status').textContent = '暂存失败';
   });
   return draftWrites;
 }
@@ -119,7 +119,7 @@ function showModels(filter = '') {
   }
   if (!matches.length) {
     const empty = document.createElement('div'); empty.className = 'empty';
-    empty.textContent = models.length ? '无匹配项，可直接使用输入的模型名称' : '先获取模型列表，或直接输入名称';
+    empty.textContent = models.length ? '无匹配模型' : '暂无列表';
     $('model-list').append(empty);
   }
   $('model-list').hidden = false;
@@ -130,7 +130,7 @@ function resetModels() {
   modelRequest?.abort(); modelRequest = null; pending = undefined; models = [];
   $('fetch-models').disabled = false; $('fetch-models').textContent = '获取模型';
   closeModels(); $('model-list').replaceChildren();
-  $('model-status').textContent = '可获取列表，也可直接输入模型名称。';
+  $('model-status').textContent = '';
 }
 
 async function loadModels() {
@@ -145,12 +145,12 @@ async function loadModels() {
     models = result; pending = undefined;
     await persistDraft();
     if (modelRequest !== controller) return;
-    $('model-status').textContent = `已获取 ${models.length} 个模型，可输入关键词筛选。`;
+    $('model-status').textContent = `已获取 ${models.length} 个模型`;
     showModels();
   } catch (error) {
     if (modelRequest !== controller) return;
     pending = undefined; void persistDraft();
-    $('model-status').textContent = controller.signal.aborted ? '请求超时，可重试或手动输入。' : `${error.message} 可手动输入。`;
+    $('model-status').textContent = controller.signal.aborted ? '请求超时，请重试' : error.message;
   } finally {
     clearTimeout(timer);
     if (modelRequest === controller) {
@@ -175,7 +175,7 @@ async function saveConfig() {
   await persistDraft();
   paintHome();
   showView('home');
-  tell(isOptionsTab ? '服务已保存 · 切回文章页点击工具栏「Paraline」图标即可开始翻译。' : '服务已保存，可以开始翻译');
+  tell('已保存');
 }
 
 async function authorize(action) {
@@ -215,8 +215,8 @@ async function init() {
     const initial = draft?.values || config;
     if (initial) fields.forEach(id => { if ($(id)) $(id).value = fieldValue(initial, id); });
     models = draft?.models || []; pending = draft?.pending;
-    if (models.length) $('model-status').textContent = `已获取 ${models.length} 个模型，可输入关键词筛选。`;
-    $('draft-status').textContent = isSaved() ? '设置已保存' : draft ? '已恢复暂存内容' : '输入会自动暂存到本机';
+    if (models.length) $('model-status').textContent = `已获取 ${models.length} 个模型`;
+    $('draft-status').textContent = isSaved() ? '已保存' : draft ? '未保存' : '';
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     tabId = tab?.id;
     isOptionsTab = Boolean(tab?.url && tab.url.startsWith('chrome-extension://'));
@@ -249,13 +249,11 @@ $('use-default-prompt')?.addEventListener('click', () => {
   paintPromptPreview();
   void persistDraft();
   $('systemPrompt').focus();
-  $('provider-status').textContent = '已填入预置默认提示词，可按需修改后保存';
 });
 $('reset-prompt').addEventListener('click', () => {
   $('systemPrompt').value = '';
   paintPromptPreview();
   void persistDraft();
-  $('provider-status').textContent = '已恢复默认提示词，保存后生效';
 });
 $('settings').addEventListener('submit', event => { event.preventDefault(); void authorize('save'); });
 $('fetch-models').addEventListener('click', () => authorize('models'));

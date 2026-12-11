@@ -188,14 +188,14 @@ test('设置页展示多语言选项与当前预置 Prompt，支持一键填入�
 
     $('open-provider').click();
     assert.equal($('default-prompt-preview').textContent, DEFAULT_SYSTEM_PROMPT);
-    assert.equal($('prompt-mode-badge').textContent, '生效中');
+    assert.equal($('prompt-mode-badge').textContent, '默认');
     assert.match($('full-prompt-preview').textContent, /Français/);
     assert.match($('full-prompt-preview').textContent, /<translate>/);
 
     $('use-default-prompt').click();
     await tick();
     assert.equal($('systemPrompt').value, DEFAULT_SYSTEM_PROMPT);
-    assert.equal($('prompt-mode-badge').textContent, '已自定义覆盖');
+    assert.equal($('prompt-mode-badge').textContent, '已覆盖');
 
     input('systemPrompt', '简洁学术风格');
     await tick();
@@ -204,7 +204,7 @@ test('设置页展示多语言选项与当前预置 Prompt，支持一键填入�
     $('reset-prompt').click();
     await tick();
     assert.equal($('systemPrompt').value, '');
-    assert.equal($('prompt-mode-badge').textContent, '生效中');
+    assert.equal($('prompt-mode-badge').textContent, '默认');
 
     $('protocol').value = 'anthropic';
     $('protocol').dispatchEvent(new win.Event('change', { bubbles: true }));

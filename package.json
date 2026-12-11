@@ -1,6 +1,6 @@
 {
   "name": "paraline",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Paraline — Stream parallel bilingual article translations using OpenAI Chat/Responses or Anthropic APIs.",
   "license": "MIT",
   "private": true,

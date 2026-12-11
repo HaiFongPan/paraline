@@ -34,6 +34,24 @@ for (const name of required) {
   if (!existsSync(join(source, name))) throw new Error(`扩展文件缺失：${name}`);
 }
 
+// Chrome Web Store 硬性限制：每个 locale 的 name <= 45（或 75）、description <= 132 字符。
+const localesDir = join(source, '_locales');
+if (existsSync(localesDir)) {
+  for (const locale of readdirSync(localesDir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name)) {
+    const msgPath = join(localesDir, locale, 'messages.json');
+    if (!existsSync(msgPath)) continue;
+    const messages = JSON.parse(readFileSync(msgPath, 'utf8'));
+    const descKey = manifest.description?.match(/^__MSG_(.+)__$/)?.[1];
+    const nameKey = manifest.name?.match(/^__MSG_(.+)__$/)?.[1];
+    if (descKey && messages[descKey]?.message?.length > 132) {
+      throw new Error(`_locales/${locale} 的 description 长度 ${messages[descKey].message.length} 超过 Chrome Web Store 132 字符上限`);
+    }
+    if (nameKey && messages[nameKey]?.message?.length > 45) {
+      throw new Error(`_locales/${locale} 的 name 长度 ${messages[nameKey].message.length} 超过 Chrome Web Store 45 字符上限`);
+    }
+  }
+}
+
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 for (const name of files) {

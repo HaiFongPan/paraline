@@ -27,6 +27,11 @@ test('manifest 不使用 default_popup（避免 Dia 交通灯窗口），改用�
   const zh = JSON.parse(readFileSync(new URL('../extension/_locales/zh_CN/messages.json', import.meta.url), 'utf8'));
   assert.equal(en.extName.message, 'Paraline');
   assert.match(zh.extName.message, /Paraline/);
+  // Chrome Web Store 硬性上限：每个 locale 的 description 不得超过 132 字符，name 不超过 45 字符。
+  for (const [locale, messages] of [['en', en], ['zh_CN', zh]]) {
+    assert.ok(messages.extName.message.length <= 45, `${locale} extName 超过 45 字符`);
+    assert.ok(messages.extDescription.message.length <= 132, `${locale} extDescription (${messages.extDescription.message.length}) 超过 132 字符`);
+  }
 });
 
 test('后台 Port 流式管道支持每文档 3 并发、实时 delta、取消与点击直达', async () => {

@@ -1,10 +1,14 @@
 import { translate, translateStream } from './api.js';
 import { validHistory } from './conversation.js';
 import { LANGUAGE_SET } from './languages.js';
+import { normalizeSubtitlePrefs, isYouTubeHost } from './subtitle.js';
 
 const MAX_CONCURRENT_PER_DOC = 3;
+const MAX_CONCURRENT_SUBTITLE_PER_DOC = 6;
 const INITIAL_TIMEOUT_MS = 25000;
 const STREAM_IDLE_TIMEOUT_MS = 15000;
+const YT_ORIGIN = 'https://www.youtube.com/*';
+const YT_SCRIPT_IDS = ['paraline-yt-hook', 'paraline-yt-content'];
 
 chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' });
 
@@ -30,10 +34,16 @@ function ownerActiveCount(owner) {
 function validateTranslateRequest(message) {
   const payload = message?.payload;
   const history = message?.history || [];
+  const validMode = payload?.mode === undefined || payload.mode === 'article' || payload.mode === 'subtitle';
+  const validAuthor = payload?.author === undefined || (typeof payload.author === 'string' && payload.author.length <= 200);
+  const validDescription = payload?.description === undefined || (typeof payload.description === 'string' && payload.description.length <= 1200);
   if (
     typeof message?.requestId !== 'string' ||
     message.requestId.length > 120 ||
     !payload ||
+    !validMode ||
+    !validAuthor ||
+    !validDescription ||
     typeof payload.html !== 'string' ||
     !payload.html.trim() ||
     payload.html.length > 12000 ||
@@ -44,6 +54,44 @@ function validateTranslateRequest(message) {
   }
   return { ok: true, payload, history };
 }
+
+async function syncYouTubeAutoScripts(enabled) {
+  if (!chrome.scripting?.registerContentScripts) return { ok: false, registered: false };
+  try {
+    await chrome.scripting.unregisterContentScripts?.({ ids: YT_SCRIPT_IDS });
+  } catch {}
+  if (!enabled) return { ok: true, registered: false };
+  const allowed = await chrome.permissions?.contains?.({ origins: [YT_ORIGIN] }).catch(() => false);
+  if (!allowed) return { ok: false, registered: false };
+  await chrome.scripting.registerContentScripts([
+    {
+      id: YT_SCRIPT_IDS[0],
+      matches: [YT_ORIGIN],
+      js: ['youtube-hook.js'],
+      world: 'MAIN',
+      runAt: 'document_start',
+      persistAcrossSessions: true
+    },
+    {
+      id: YT_SCRIPT_IDS[1],
+      matches: [YT_ORIGIN],
+      js: ['content.js'],
+      world: 'ISOLATED',
+      runAt: 'document_idle',
+      persistAcrossSessions: true
+    }
+  ]);
+  return { ok: true, registered: true };
+}
+
+function restoreYouTubeAutoScripts() {
+  chrome.storage.local.get('config')
+    .then(({ config }) => syncYouTubeAutoScripts(Boolean(config?.youtubeAuto)))
+    .catch(() => {});
+}
+
+chrome.runtime.onInstalled?.addListener(restoreYouTubeAutoScripts);
+chrome.runtime.onStartup?.addListener(restoreYouTubeAutoScripts);
 
 function formatError(error) {
   return {
@@ -89,7 +137,8 @@ chrome.runtime.onConnect?.addListener(port => {
       safePost({ type: 'error', requestId: message?.requestId, error: check.error });
       return;
     }
-    if (ownerActiveCount(owner) >= MAX_CONCURRENT_PER_DOC) {
+    const maxConcurrent = check.payload.mode === 'subtitle' ? MAX_CONCURRENT_SUBTITLE_PER_DOC : MAX_CONCURRENT_PER_DOC;
+    if (ownerActiveCount(owner) >= maxConcurrent) {
       safePost({ type: 'error', requestId: message.requestId, error: '请求队列已满，请稍后重试。', retryable: true });
       return;
     }
@@ -157,6 +206,39 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
 
+  if (message?.type === 'getSubtitlePrefs') {
+    chrome.storage.local.get(['config', 'subtitlePrefs']).then(({ config, subtitlePrefs }) => {
+      reply({
+        ...normalizeSubtitlePrefs(subtitlePrefs),
+        language: config?.language || '简体中文',
+        youtubeAuto: Boolean(config?.youtubeAuto),
+        configured: Boolean(config?.endpoint && config?.key && config?.model)
+      });
+    }).catch(() => reply({
+      ...normalizeSubtitlePrefs(),
+      language: '简体中文',
+      youtubeAuto: false,
+      configured: false
+    }));
+    return true;
+  }
+
+  if (message?.type === 'setSubtitlePrefs') {
+    chrome.storage.local.get('subtitlePrefs').then(async ({ subtitlePrefs }) => {
+      const next = normalizeSubtitlePrefs({ ...subtitlePrefs, ...message.prefs });
+      await chrome.storage.local.set({ subtitlePrefs: next });
+      reply({ ok: true, ...next });
+    }).catch(err => reply({ error: err.message }));
+    return true;
+  }
+
+  if (message?.type === 'syncYouTubeAuto') {
+    syncYouTubeAutoScripts(Boolean(message.enabled))
+      .then(result => reply(result))
+      .catch(err => reply({ ok: false, error: err.message }));
+    return true;
+  }
+
   if (message?.type === 'setLanguage') {
     const language = message.language;
     if (!LANGUAGE_SET.has(language)) {
@@ -190,7 +272,8 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     reply({ error: check.error });
     return;
   }
-  if (ownerActiveCount(owner) >= MAX_CONCURRENT_PER_DOC) {
+  const maxConcurrent = check.payload.mode === 'subtitle' ? MAX_CONCURRENT_SUBTITLE_PER_DOC : MAX_CONCURRENT_PER_DOC;
+  if (ownerActiveCount(owner) >= maxConcurrent) {
     reply({ error: '请求队列已满，请稍后重试。', retryable: true });
     return;
   }
@@ -231,6 +314,9 @@ chrome.action?.onClicked?.addListener(async tab => {
     if (!tab?.id || !tab.url || !/^https?:/i.test(tab.url)) {
       chrome.runtime.openOptionsPage?.();
       return;
+    }
+    if (isYouTubeHost(tab.url)) {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['youtube-hook.js'], world: 'MAIN' });
     }
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
     await chrome.tabs.sendMessage(tab.id, { type: 'toggle' });

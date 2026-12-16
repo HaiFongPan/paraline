@@ -144,3 +144,122 @@ test('后台 Port 流式管道支持每文档 3 并发、实时 delta、取消�
     globalThis.fetch = originalFetch;
   }
 });
+
+test('后台支持 YouTube 点击注入 MAIN 拦截器、字幕模式请求校验与字幕偏好读写', async () => {
+  let msgListener, connectListener, actionListener;
+  const executed = [];
+  const registered = [];
+  const unregistered = [];
+  const sentTabs = [];
+  const storage = {
+    config: { endpoint: 'https://example.com/v1', key: 'test-key', model: 'test-model', language: '简体中文' }
+  };
+  const originalChrome = globalThis.chrome;
+  const originalFetch = globalThis.fetch;
+
+  globalThis.chrome = {
+    runtime: {
+      id: 'test',
+      onMessage: { addListener: fn => { msgListener = fn; } },
+      onConnect: { addListener: fn => { connectListener = fn; } },
+      onInstalled: { addListener: () => {} },
+      onStartup: { addListener: () => {} },
+      openOptionsPage: () => {}
+    },
+    action: { onClicked: { addListener: fn => { actionListener = fn; } } },
+    permissions: { contains: async () => true },
+    scripting: {
+      executeScript: async arg => { executed.push(arg); },
+      registerContentScripts: async list => { registered.push(...list); },
+      unregisterContentScripts: async arg => { unregistered.push(arg); }
+    },
+    tabs: {
+      onRemoved: { addListener: () => {} },
+      sendMessage: async (tabId, msg) => { sentTabs.push({ tabId, msg }); }
+    },
+    storage: {
+      local: {
+        setAccessLevel: async () => {},
+        get: async keys => {
+          if (typeof keys === 'string') return { [keys]: storage[keys] };
+          return { ...storage };
+        },
+        set: async val => { Object.assign(storage, val); }
+      }
+    }
+  };
+
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.match(body.messages[0].content, /视频标题：Demo Video/);
+    assert.match(body.messages[0].content, /视频简介：/);
+    return sseResponse(['[1] 你好']);
+  };
+
+  await import(`../extension/background.js?yt=${Date.now()}`);
+
+  try {
+    // 1. YouTube 页面点击图标：先注入 MAIN 世界 youtube-hook.js，再注入 content.js。
+    await actionListener({ id: 21, url: 'https://www.youtube.com/watch?v=abc123' });
+    assert.equal(executed.length, 2);
+    assert.deepEqual(executed[0], { target: { tabId: 21 }, files: ['youtube-hook.js'], world: 'MAIN' });
+    assert.deepEqual(executed[1], { target: { tabId: 21 }, files: ['content.js'] });
+    assert.deepEqual(sentTabs[0], { tabId: 21, msg: { type: 'toggle' } });
+
+    // 2. 字幕偏好读写。
+    const setRes = await new Promise(resolve => msgListener({
+      type: 'setSubtitlePrefs',
+      prefs: { showOriginal: false, fontSize: 28 }
+    }, { id: 'test' }, resolve));
+    assert.deepEqual(setRes, { ok: true, showOriginal: false, fontSize: 28 });
+
+    const getRes = await new Promise(resolve => msgListener({ type: 'getSubtitlePrefs' }, { id: 'test' }, resolve));
+    assert.equal(getRes.showOriginal, false);
+    assert.equal(getRes.fontSize, 28);
+    assert.equal(getRes.configured, true);
+
+    // 3. 动态注册 YouTube 自动启用脚本。
+    const syncRes = await new Promise(resolve => msgListener({ type: 'syncYouTubeAuto', enabled: true }, { id: 'test' }, resolve));
+    assert.deepEqual(syncRes, { ok: true, registered: true });
+    assert.equal(registered.length, 2);
+    assert.equal(registered[0].world, 'MAIN');
+    assert.equal(registered[1].world, 'ISOLATED');
+
+    // 4. 流式通道支持 mode: 'subtitle' 及简介上下文。
+    const posted = [];
+    let onMsg;
+    connectListener({
+      name: 'quiet-translate-stream',
+      sender: { id: 'test', tab: { id: 21 }, documentId: 'yt-doc' },
+      onMessage: { addListener: fn => { onMsg = fn; } },
+      onDisconnect: { addListener: () => {} },
+      postMessage: msg => posted.push(msg),
+      disconnect: () => {}
+    });
+    onMsg({
+      type: 'translate',
+      requestId: 'yt-1',
+      payload: {
+        mode: 'subtitle',
+        id: 'abc123:b0',
+        title: 'Demo Video',
+        author: 'Host',
+        description: 'Official video description',
+        html: '[1] Hello'
+      }
+    });
+    await new Promise(r => setTimeout(r, 25));
+    assert.equal(posted.find(m => m.type === 'done')?.html, '[1] 你好');
+
+    // 非法 mode 被拒绝。
+    onMsg({
+      type: 'translate',
+      requestId: 'yt-bad',
+      payload: { mode: 'unknown', html: 'hi' }
+    });
+    assert.equal(posted.some(m => m.requestId === 'yt-bad' && m.type === 'error'), true);
+  } finally {
+    globalThis.chrome = originalChrome;
+    globalThis.fetch = originalFetch;
+  }
+});

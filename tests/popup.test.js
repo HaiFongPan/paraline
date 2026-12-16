@@ -217,3 +217,39 @@ test('设置页展示多语言选项与当前预置 Prompt，支持一键填入�
     dom.window.close();
   }
 });
+
+test('设置页支持 YouTube 自动启用授权、显示原语言与默认字幕字号保存', async () => {
+  const requested = [];
+  const storage = { config: { endpoint: 'https://example.com/v1', key: 'test-key', model: 'test-model', language: '简体中文' } };
+  const { dom, win, $ } = await setup(async () => [], {
+    storage,
+    request: async opts => { requested.push(opts); return true; }
+  });
+  try {
+    $('youtube-auto').checked = true;
+    $('youtube-auto').dispatchEvent(new win.Event('change'));
+    await tick();
+    assert.deepEqual([...requested[0].origins], ['https://www.youtube.com/*']);
+    assert.equal(storage.config.youtubeAuto, true);
+
+    $('subtitle-show-original').checked = false;
+    $('subtitle-show-original').dispatchEvent(new win.Event('change'));
+    await tick();
+    assert.equal(storage.subtitlePrefs.showOriginal, false);
+
+    $('subtitle-font-size').value = '28';
+    $('subtitle-font-size').dispatchEvent(new win.Event('input'));
+    assert.equal($('subtitle-font-size-value').textContent, '28px');
+    $('subtitle-font-size').dispatchEvent(new win.Event('change'));
+    await tick();
+    assert.equal(storage.subtitlePrefs.fontSize, 28);
+
+    // 重新保存服务配置不丢失 youtubeAuto 开关。
+    $('open-provider').click();
+    $('settings').dispatchEvent(new win.Event('submit', { cancelable: true }));
+    await tick();
+    assert.equal(storage.config.youtubeAuto, true);
+  } finally {
+    dom.window.close();
+  }
+});

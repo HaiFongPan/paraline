@@ -41,6 +41,8 @@
       "resources": [
         "article.js",
         "reader.js",
+        "subtitle.js",
+        "youtube.js",
         "conversation.js",
         "languages.js"
       ],

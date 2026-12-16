@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node --check extension/api.js && node --check extension/article.js && node --check extension/background.js && node --check extension/content.js && node --check extension/popup.js && node --check extension/reader.js && node --check extension/conversation.js && node --check extension/languages.js",
+    "check": "node --check extension/api.js && node --check extension/article.js && node --check extension/background.js && node --check extension/content.js && node --check extension/popup.js && node --check extension/reader.js && node --check extension/conversation.js && node --check extension/languages.js && node --check extension/subtitle.js && node --check extension/youtube.js && node --check extension/youtube-hook.js",
     "package": "node scripts/package.mjs"
   },
   "devDependencies": {

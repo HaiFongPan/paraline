@@ -24,7 +24,7 @@ Paraline ("Paraline 平行静读") is a bring-your-own-key (BYOK) browser extens
 
 - **`storage`**: Save your API configuration, model selection, target language, and custom prompt locally.
 - **`activeTab` & `scripting`**: Inject the article reader script into the currently active tab **only when you click the toolbar icon**.
-- **`optional_host_permissions` (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`)**: Requested on demand **only for the specific origin of the API endpoint you configure**, so the extension can call `/models` and `/chat/completions`, `/responses`, or `/messages`.
+- **`optional_host_permissions` (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`)**: Requested on demand **only for the specific origin of the API endpoint you configure**, so the extension can call `/models` and `/chat/completions`, `/responses`, or `/messages`, and (optionally, only if you enable "Auto-enable YouTube bilingual subtitles") for `https://www.youtube.com/*` to attach the bilingual subtitle controller on YouTube video pages.
 
 ## 5. Contact
 
@@ -42,4 +42,4 @@ Paraline（Paraline 平行静读）是一款自带接口（BYOK）的网页文�
 1. **零收集、零追踪**：本扩展不包含任何开发者中转服务器、统计分析、埋点或广告代码，不会收集、上传或出售你的浏览记录、网页内容或 API 密钥。
 2. **仅本机存储**：你填写的接口地址、API Key、模型名称、目标语言、自定义 System Prompt 与输入草稿仅保存在本地浏览器的 `chrome.storage.local` 中（且限制为仅受信任扩展上下文可访问，网页脚本无法读取）。
 3. **直连你指定的接口**：仅在你主动点击扩展图标开启双语阅读后，扩展才会提取当前文章主体段落（及精简标题/章节与最近 4 段已译历史），由浏览器直接发送到你自己配置的 OpenAI 兼容接口地址，不经过任何第三方中转。
-4. **最小权限原则**：`storage` 用于保存本地设置；`activeTab` 与 `scripting` 仅在你点击图标时注入当前标签页；可选主机权限仅按需向你填写的接口域名单独申请。
+4. **最小权限原则**：`storage` 用于保存本地设置；`activeTab` 与 `scripting` 仅在你点击图标时注入当前标签页；可选主机权限仅按需向你填写的接口域名单独申请（若你在设置页主动开启「YouTube 自动启用双语字幕」，则会额外按需申请 `https://www.youtube.com/*`）。

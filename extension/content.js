@@ -92,6 +92,15 @@
         if (!isRuntimeAlive()) return '简体中文';
         const res = await chrome.runtime.sendMessage({ type: 'getLanguage' }).catch(() => null);
         return res?.language || '简体中文';
+      },
+      async getSubtitlePrefs() {
+        if (!isRuntimeAlive()) return { showOriginal: true, fontSize: 22, language: '简体中文', youtubeAuto: false, configured: false };
+        const res = await chrome.runtime.sendMessage({ type: 'getSubtitlePrefs' }).catch(() => null);
+        return res || { showOriginal: true, fontSize: 22, language: '简体中文', youtubeAuto: false, configured: false };
+      },
+      async setSubtitlePrefs(prefs) {
+        if (!isRuntimeAlive()) return null;
+        return chrome.runtime.sendMessage({ type: 'setSubtitlePrefs', prefs }).catch(() => null);
       }
     };
   }
@@ -100,17 +109,23 @@
   document.documentElement.dataset[EPOCH_ATTR] = epoch;
   document.dispatchEvent(new CustomEvent(SUPERSEDE_EVENT, { detail: epoch }));
 
-  const ready = import(chrome.runtime.getURL('reader.js'))
-    .then(({ ArticleReader }) => {
-      const reader = new ArticleReader(document, createPortTransport());
+  const isYouTube = /(^|\.)youtube\.com$/i.test(location.hostname);
+  const moduleUrl = chrome.runtime.getURL(isYouTube ? 'youtube.js' : 'reader.js');
+  const ready = import(moduleUrl)
+    .then(mod => {
+      const Controller = isYouTube ? mod.YouTubeSubtitleController : mod.ArticleReader;
+      const controller = new Controller(document, createPortTransport());
       const onSupersede = event => {
         if (event.detail !== epoch) {
           document.removeEventListener(SUPERSEDE_EVENT, onSupersede);
-          reader.restore();
+          controller.destroy ? controller.destroy() : controller.restore();
         }
       };
       document.addEventListener(SUPERSEDE_EVENT, onSupersede);
-      return reader;
+      if (isYouTube && typeof controller.maybeAutoStart === 'function') {
+        void controller.maybeAutoStart();
+      }
+      return controller;
     });
 
   chrome.runtime.onMessage.addListener((message, sender, reply) => {

@@ -7,6 +7,8 @@ export const SUBTITLE_PREFS_DEFAULT = Object.freeze({
 
 export const MIN_SUBTITLE_FONT_SIZE = 14;
 export const MAX_SUBTITLE_FONT_SIZE = 40;
+export const BASE_PLAYER_WIDTH = 854;
+export const BASE_PLAYER_HEIGHT = 480;
 
 export function normalizeSubtitlePrefs(raw = {}) {
   const showOriginal = typeof raw?.showOriginal === 'boolean'
@@ -17,6 +19,15 @@ export function normalizeSubtitlePrefs(raw = {}) {
     ? Math.max(MIN_SUBTITLE_FONT_SIZE, Math.min(MAX_SUBTITLE_FONT_SIZE, Math.round(parsed)))
     : SUBTITLE_PREFS_DEFAULT.fontSize;
   return { showOriginal, fontSize };
+}
+
+// 按播放器当前宽高自适应缩放字幕字号（以标准 854×480 播放器为 1.0 基准），兼容全屏放大与小窗缩小。
+export function computeResponsiveFontSize(baseFontSize, { width = 0, height = 0 } = {}) {
+  const base = Number.isFinite(Number(baseFontSize)) ? Number(baseFontSize) : SUBTITLE_PREFS_DEFAULT.fontSize;
+  if (!(width > 0 && height > 0)) return base;
+  const rawScale = Math.min(width / BASE_PLAYER_WIDTH, height / BASE_PLAYER_HEIGHT);
+  const scale = Math.max(0.58, Math.min(1.85, rawScale));
+  return Math.round(Math.max(11, Math.min(68, base * scale)) * 10) / 10;
 }
 
 export function isYouTubeWatchUrl(url) {

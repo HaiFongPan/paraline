@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeSubtitlePrefs,
+  computeResponsiveFontSize,
   isYouTubeWatchUrl,
   extractVideoId,
   isSameLanguage,
@@ -282,4 +283,16 @@ test('>> 说话人切换标记强制断句并从显示文本中清理', () => {
   assert.equal(cues[2].text, 'First part');
   assert.equal(cues[3].text, 'Second speaker');
   assert.equal(cues.some(c => c.text.includes('>>')), false);
+});
+
+test('字幕字号按播放器当前宽高自适应缩放：全屏放大、小窗缩小、标准窗口保持基准', () => {
+  // 无尺寸信息时回退基准字号。
+  assert.equal(computeResponsiveFontSize(22, { width: 0, height: 0 }), 22);
+  // 标准 854x480 播放器：1.0x 基准。
+  assert.equal(computeResponsiveFontSize(22, { width: 854, height: 480 }), 22);
+  // 全屏 1708x960：按上限 1.85x 放大。
+  assert.equal(computeResponsiveFontSize(22, { width: 1708, height: 960 }), 40.7);
+  // 缩小窗口 480x270：自动缩小但保持清晰可读。
+  const small = computeResponsiveFontSize(22, { width: 480, height: 270 });
+  assert.ok(small >= 11 && small <= 14);
 });

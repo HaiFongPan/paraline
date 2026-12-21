@@ -5,6 +5,7 @@ import {
   MIN_SUBTITLE_FONT_SIZE,
   MAX_SUBTITLE_FONT_SIZE,
   normalizeSubtitlePrefs,
+  computeResponsiveFontSize,
   isYouTubeWatchUrl,
   extractVideoId,
   baseLangCode,
@@ -127,7 +128,9 @@ export class YouTubeSubtitleController {
     this.overlayHost = null;
     this.hostStyle = null;
     this.playerObserver = null;
+    this.playerResizeObserver = null;
     this.domObserver = null;
+    this.effectiveFontSize = SUBTITLE_PREFS_DEFAULT.fontSize;
     this.lastActiveCueId = -1;
     this.lastRenderedKey = '';
     this.lastPumpAt = 0;
@@ -153,10 +156,17 @@ export class YouTubeSubtitleController {
         this.setPanelOpen(false);
       }
     };
+    this._onPlayerResize = () => {
+      this.applyOverlayPrefs();
+      this.syncPlayerClasses();
+      this.updateUI();
+    };
 
     this.doc.addEventListener(EVENT_FROM_MAIN, this._onMainEvent);
     this.win.addEventListener('yt-navigate-finish', this._onNavigate);
     this.win.addEventListener('popstate', this._onNavigate);
+    this.win.addEventListener('resize', this._onPlayerResize, { passive: true });
+    this.doc.addEventListener('fullscreenchange', this._onPlayerResize);
     this.doc.addEventListener('click', this._onDocClick, true);
     this.doc.addEventListener('keydown', this._onDocKeyDown, true);
   }
@@ -285,6 +295,8 @@ export class YouTubeSubtitleController {
     this.doc.removeEventListener(EVENT_FROM_MAIN, this._onMainEvent);
     this.win.removeEventListener('yt-navigate-finish', this._onNavigate);
     this.win.removeEventListener('popstate', this._onNavigate);
+    this.win.removeEventListener('resize', this._onPlayerResize);
+    this.doc.removeEventListener('fullscreenchange', this._onPlayerResize);
     this.doc.removeEventListener('click', this._onDocClick, true);
     this.doc.removeEventListener('keydown', this._onDocKeyDown, true);
     this.domObserver?.disconnect();
@@ -1172,11 +1184,16 @@ export class YouTubeSubtitleController {
 
     if (this.mountedPlayer !== player) {
       this.playerObserver?.disconnect();
+      this.playerResizeObserver?.disconnect();
       this.mountedPlayer = player;
       this.playerObserver = new this.win.MutationObserver(() => {
         this.syncPlayerClasses();
       });
       this.playerObserver.observe(player, { attributes: true, attributeFilter: ['class'] });
+      if (typeof this.win.ResizeObserver === 'function') {
+        this.playerResizeObserver = new this.win.ResizeObserver(() => this._onPlayerResize());
+        this.playerResizeObserver.observe(player);
+      }
     }
 
     const video = player.querySelector('video');
@@ -1210,6 +1227,8 @@ export class YouTubeSubtitleController {
   detachUI() {
     this.playerObserver?.disconnect();
     this.playerObserver = null;
+    this.playerResizeObserver?.disconnect();
+    this.playerResizeObserver = null;
     this.detachVideoListeners();
     this.mountedPlayer?.classList.remove('paraline-yt-hide-native');
     this.controlButton?.remove();
@@ -1258,11 +1277,11 @@ export class YouTubeSubtitleController {
     const css = this.doc.createElement('style');
     css.textContent = [
       ':host{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;}',
-      '.box{display:none;max-width:min(920px,100%);padding:7px 14px;border-radius:7px;background:rgba(10,12,18,.78);backdrop-filter:blur(4px);text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.85);box-shadow:0 2px 12px rgba(0,0,0,.28);}',
-      '.box.visible{display:inline-flex;flex-direction:column;align-items:center;gap:4px;}',
-      '.trans{color:#ffffff;font-size:var(--pl-font-size,22px);font-weight:550;line-height:1.36;letter-spacing:.01em;overflow-wrap:anywhere;}',
-      '.trans.pending{color:rgba(220,226,242,.72);font-size:max(13px,calc(var(--pl-font-size,22px) * 0.72));font-weight:400;}',
-      '.orig{color:rgba(232,238,248,.88);font-size:max(12px,calc(var(--pl-font-size,22px) * 0.78));font-weight:400;line-height:1.34;overflow-wrap:anywhere;}',
+      '.box{display:none;max-width:min(1360px,100%);padding:.32em .64em;border-radius:.32em;background:rgba(10,12,18,.78);backdrop-filter:blur(4px);text-align:center;text-shadow:0 1px 2px rgba(0,0,0,.85);box-shadow:0 2px 12px rgba(0,0,0,.28);font-size:var(--pl-font-size,22px);}',
+      '.box.visible{display:inline-flex;flex-direction:column;align-items:center;gap:.18em;}',
+      '.trans{color:#ffffff;font-size:1em;font-weight:550;line-height:1.36;letter-spacing:.01em;overflow-wrap:anywhere;}',
+      '.trans.pending{color:rgba(220,226,242,.72);font-size:max(11px,.72em);font-weight:400;}',
+      '.orig{color:rgba(232,238,248,.88);font-size:max(10px,.78em);font-weight:400;line-height:1.34;overflow-wrap:anywhere;}',
       '[hidden]{display:none!important;}'
     ].join('');
 
@@ -1559,9 +1578,19 @@ export class YouTubeSubtitleController {
     if (this.panelOpen) this.updateUI();
   }
 
+  measurePlayerSize() {
+    if (!this.mountedPlayer) return { width: 0, height: 0 };
+    const rect = this.mountedPlayer.getBoundingClientRect?.();
+    const width = rect?.width || this.mountedPlayer.clientWidth || 0;
+    const height = rect?.height || this.mountedPlayer.clientHeight || 0;
+    return { width, height };
+  }
+
   applyOverlayPrefs() {
+    const size = this.measurePlayerSize();
+    this.effectiveFontSize = computeResponsiveFontSize(this.prefs.fontSize, size);
     if (!this.overlayHost || !this.overlayTrans || !this.overlayOrig) return;
-    this.overlayHost.style.setProperty('--pl-font-size', `${this.prefs.fontSize}px`);
+    this.overlayHost.style.setProperty('--pl-font-size', `${this.effectiveFontSize}px`);
     this.overlayTrans.lang = LANG_CODES[this.language] || '';
     this.overlayTrans.dir = RTL_LANGUAGES.has(this.language) ? 'rtl' : 'auto';
     this.overlayOrig.hidden = !this.prefs.showOriginal;
@@ -1580,7 +1609,11 @@ export class YouTubeSubtitleController {
     if (!this.mountedPlayer || !this.overlayHost) return;
     const isAd = this.mountedPlayer.classList.contains('ad-showing');
     const autohide = this.mountedPlayer.classList.contains('ytp-autohide');
-    this.overlayHost.style.bottom = autohide ? '24px' : '62px';
+    const { height } = this.measurePlayerSize();
+    const compact = height > 0 && height < 340;
+    this.overlayHost.style.bottom = autohide
+      ? (compact ? '12px' : '24px')
+      : (compact ? '46px' : '62px');
     if (isAd) {
       this.hideOverlay();
     } else if (this.enabled) {
@@ -1678,7 +1711,10 @@ export class YouTubeSubtitleController {
     this.panelEls.retryBtn.hidden = this.failedIds.size === 0;
     this.panelEls.retryBtn.title = this.lastError || '';
     this.panelEls.origSwitch.setAttribute('aria-checked', String(this.prefs.showOriginal));
-    this.panelEls.fontVal.textContent = `${this.prefs.fontSize}px`;
+    const shownPx = Math.round(this.effectiveFontSize || this.prefs.fontSize);
+    this.panelEls.fontVal.textContent = shownPx !== this.prefs.fontSize
+      ? `${this.prefs.fontSize}px（当前 ${shownPx}px）`
+      : `${this.prefs.fontSize}px`;
     this.panelEls.range.value = String(this.prefs.fontSize);
     this.panelEls.langSelect.value = this.language;
 

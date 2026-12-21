@@ -649,3 +649,48 @@ test('YouTube Settings 弹层与 Paraline 字幕面板互斥，且面板保留�
     dom.window.close();
   }
 });
+
+test('播放器窗口缩放与全屏切换时字幕字体自动自适应调整', async () => {
+  const { dom, window, doc, shadows } = createYouTubeDom('https://www.youtube.com/watch?v=resize01');
+  const player = doc.querySelector('.html5-video-player');
+  let playerRect = { width: 854, height: 480 };
+  player.getBoundingClientRect = () => playerRect;
+
+  let resizeCb = null;
+  window.ResizeObserver = class {
+    constructor(cb) { resizeCb = cb; }
+    observe() {}
+    disconnect() {}
+  };
+
+  const ctrl = new YouTubeSubtitleController(doc, {
+    translateStream: async () => ({ html: '[1] 测试', language: '简体中文' }),
+    cancel: async () => {},
+    getSubtitlePrefs: async () => ({ showOriginal: true, fontSize: 22, language: '简体中文', youtubeAuto: false, configured: true }),
+    setSubtitlePrefs: async prefs => prefs
+  });
+
+  try {
+    await ctrl.start();
+    const overlayHost = player.querySelector('[data-paraline-yt="overlay"]');
+    const panelShadow = shadows.get(player.querySelector('[data-paraline-yt="panel"]'));
+
+    // 标准尺寸 854x480 -> 22px。
+    assert.equal(overlayHost.style.getPropertyValue('--pl-font-size'), '22px');
+
+    // 切全屏 1708x960 -> 自动放大至 40.7px。
+    playerRect = { width: 1708, height: 960 };
+    resizeCb?.();
+    assert.equal(overlayHost.style.getPropertyValue('--pl-font-size'), '40.7px');
+    assert.match(panelShadow.querySelector('.font-val').textContent, /22px（当前 41px）/);
+
+    // 缩小窗口 480x270 -> 自动缩小至 12.8px 且紧凑底边距。
+    playerRect = { width: 480, height: 270 };
+    window.dispatchEvent(new window.Event('resize'));
+    assert.equal(overlayHost.style.getPropertyValue('--pl-font-size'), '12.8px');
+    assert.equal(overlayHost.style.bottom, '46px');
+  } finally {
+    ctrl.destroy();
+    dom.window.close();
+  }
+});

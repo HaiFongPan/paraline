@@ -1,5 +1,5 @@
-const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,td,figcaption';
-const IGNORED = 'nav,aside,footer,form,button,pre,script,style,svg,canvas,iframe,details,dialog,template,[role="dialog"],[role="navigation"],[role="complementary"],[role="contentinfo"],[role="search"],[role="banner"],[role="menu"],[role="menubar"],[role="tablist"],[role="toolbar"],[role="region"][tabindex],[aria-live],[hidden],[aria-hidden="true"],[contenteditable="true"],[data-quiet-translate]';
+const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,td,figcaption,div[data-block="true"],[data-testid="twitter-article-title"]';
+const IGNORED = 'nav,aside,footer,form,button,pre,script,style,svg,canvas,iframe,details,dialog,template,[role="dialog"],[role="navigation"],[role="complementary"],[role="contentinfo"],[role="search"],[role="banner"],[role="menu"],[role="menubar"],[role="tablist"],[role="toolbar"],[role="region"][tabindex],[aria-live],[hidden],[aria-hidden="true"],[contenteditable="true"],[data-testid="markdown-code-block"],[data-quiet-translate]';
 const INLINE = new Set(['A','STRONG','B','EM','I','CODE','KBD','SUP','SUB','S','MARK','BR']);
 const NON_ARTICLE_TOKENS = new Set([
   'sidebar', 'related', 'relatedposts', 'relatedarticles', 'recommend', 'recommended',
@@ -103,7 +103,22 @@ function splitMarkup(html, limit) {
   return pieces;
 }
 
+function isHeadingBlock(node) {
+  return /^H[1-6]$/.test(node.tagName) || node.dataset?.testid === 'twitter-article-title';
+}
+
+function isSkippedDraftBlock(node) {
+  if (node.tagName !== 'DIV' || node.getAttribute('data-block') !== 'true') return false;
+  if (node.getAttribute('contenteditable') === 'false') return true;
+  if (node.classList?.contains('longform-atomic') || node.classList?.contains('longform-code-block')) return true;
+  return false;
+}
+
 function selectArticleRoot(doc) {
+  const xArticle = [...doc.querySelectorAll('[data-testid="twitterArticleReadView"]')].filter(el => !el.closest(IGNORED));
+  if (xArticle.length) {
+    return xArticle.sort((a, b) => b.textContent.length - a.textContent.length)[0];
+  }
   const articles = [...doc.querySelectorAll('article')].filter(el => !el.closest(IGNORED));
   if (articles.length) {
     return articles.sort((a, b) => b.textContent.length - a.textContent.length)[0];
@@ -125,6 +140,7 @@ export function collectArticle(doc, limit = 1600) {
 
   for (const node of root.querySelectorAll(BLOCKS)) {
     if (node.closest(IGNORED)) continue;
+    if (isSkippedDraftBlock(node)) continue;
     // 被 <a> 整体包裹的块通常是相关文章或导航卡片，不属于文章正文。
     if (node.closest('a[href]')) continue;
     if (isInsideNonArticle(node, root, rootTextLen)) continue;
@@ -140,7 +156,7 @@ export function collectArticle(doc, limit = 1600) {
     const templates = {};
     const html = [...node.childNodes].map(child => serialize(child, templates)).join('').trim();
     if (!html || !hasTranslatableText(html)) continue;
-    if (/^H[1-6]$/.test(node.tagName)) { section = node.textContent.trim(); sectionIndex++; }
+    if (isHeadingBlock(node)) { section = node.textContent.trim(); sectionIndex++; }
 
     const block = {
       id: `b${blocks.length}`,

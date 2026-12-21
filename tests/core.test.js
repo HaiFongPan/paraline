@@ -140,6 +140,76 @@ test('嵌套列表和引用不重复提取', () => {
   assert.deepEqual(collectArticle(doc).blocks.map(b => b.parts.map(p => p.html).join('')), ['父项目', '子项目', '引文']);
 });
 
+test('支持 X Articles（Draft.js）普通正文段落、主标题、行内链接，并排除配图、代码块、编辑框和评论区', () => {
+  const html = `
+    <main>
+      <article data-testid="tweet">
+        <div data-testid="twitterArticleReadView">
+          <div data-testid="twitter-article-title"><span>AI 10X acceleration in 2027</span></div>
+          <div data-testid="twitterArticleRichTextView">
+            <div data-contents="true">
+              <div class="longform-unstyled" data-block="true" data-offset-key="p1-0-0">
+                <div class="public-DraftStyleDefault-block public-DraftStyleDefault-ltr"><span><span data-text="true">Everything continues to accelerate in AI, and </span></span><div><a href="https://example.com/a"><span><span data-text="true">each year feels like 2 or 3 years</span></span></a></div><span><span data-text="true">.</span></span></div>
+              </div>
+              <div class="longform-unstyled" data-block="true" data-offset-key="p2-0-0">
+                <div class="public-DraftStyleDefault-block"><span data-text="true">This is a special time.</span></div>
+              </div>
+              <div class="longform-unstyled" data-block="true" data-offset-key="empty-0-0">
+                <div class="public-DraftStyleDefault-block"><br data-text="true"></div>
+              </div>
+              <section data-block="true" contenteditable="false">
+                <a href="/media/1"><div data-testid="tweetPhoto"><img alt="图像" src="https://pbs.twimg.com/a.jpg"></div></a>
+              </section>
+              <div>
+                <h2 class="longform-header-two" data-block="true">
+                  <div class="public-DraftStyleDefault-block"><span data-text="true">Ramp into the singularity</span></div>
+                </h2>
+              </div>
+              <div class="longform-unstyled" data-block="true" data-offset-key="p3-0-0">
+                <div class="public-DraftStyleDefault-block">
+                  <span><span data-text="true">November 2025 was pivotal.</span></span>
+                </div>
+              </div>
+              <ol>
+                <li class="longform-ordered-list-item" data-block="true">
+                  <div class="public-DraftStyleDefault-block"><span data-text="true">Understanding gap.</span></div>
+                </li>
+              </ol>
+              <div class="longform-code-block" data-block="true"><div class="public-DraftStyleDefault-block"><span data-text="true">const x = 1;</span></div></div>
+              <div data-testid="markdown-code-block"><div class="longform-unstyled" data-block="true"><span>const y = 2;</span></div></div>
+              <div class="longform-atomic" data-block="true"><span>Embedded card</span></div>
+              <div contenteditable="true"><div class="longform-unstyled" data-block="true"><span>Draft reply</span></div></div>
+            </div>
+          </div>
+        </div>
+      </article>
+      <article data-testid="tweet"><p>评论区的一段很长很长的回复文本，不应混入文章正文。</p></article>
+    </main>
+  `;
+  const doc = new JSDOM(html).window.document;
+  const { blocks, jobs } = collectArticle(doc);
+  assert.deepEqual(
+    blocks.map(b => b.parts.map(p => p.html).join('')),
+    [
+      'AI 10X acceleration in 2027',
+      'Everything continues to accelerate in AI, and <i0>each year feels like 2 or 3 years</i0>.',
+      'This is a special time.',
+      'Ramp into the singularity',
+      'November 2025 was pivotal.',
+      'Understanding gap.'
+    ]
+  );
+  assert.equal(jobs[1].section, 'AI 10X acceleration in 2027');
+  assert.equal(jobs[4].section, 'Ramp into the singularity');
+  assert.equal(jobs[4].payload.context, 'Ramp into the singularity');
+
+  // 确认行内链接可完整还原。
+  const linkPart = blocks[1].parts[0];
+  const frag = translatedFragment(linkPart, 'AI 仍在持续加速，并且<i0>每一年都像是两三年</i0>。', doc);
+  assert.equal(frag.querySelector('a')?.href, 'https://example.com/a');
+  assert.equal(frag.querySelector('a')?.textContent, '每一年都像是两三年');
+});
+
 test('默认携带 enable_thinking:false；400 不兼容时自动降级并缓存', async () => {
   resetCapabilityCache();
   const config = { endpoint: 'https://strict.example.com/v1', key: 'test-key', model: 'strict-model', language: '简体中文' };

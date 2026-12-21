@@ -3,7 +3,9 @@ import { LANGUAGES } from './languages.js';
 const $ = id => document.getElementById(id);
 const fields = ['protocol', 'endpoint', 'key', 'model', 'language', 'systemPrompt'];
 const defaults = { protocol: 'auto', language: '简体中文' };
+const YT_ORIGIN = 'https://www.youtube.com/*';
 let tabId, isOptionsTab = false, config, modelRequest, pending;
+let subtitlePrefs = { showOriginal: true, fontSize: 22 };
 let models = [];
 let activeIndex = -1;
 let initialized = false;
@@ -51,6 +53,10 @@ function paintHome() {
   $('current-model').title = config?.model || '';
   $('home-language').value = config?.language || '简体中文';
   $('draft-notice').hidden = !config || isSaved();
+  if ($('youtube-auto')) $('youtube-auto').checked = Boolean(config?.youtubeAuto);
+  if ($('subtitle-show-original')) $('subtitle-show-original').checked = subtitlePrefs.showOriginal !== false;
+  if ($('subtitle-font-size')) $('subtitle-font-size').value = String(subtitlePrefs.fontSize || 22);
+  if ($('subtitle-font-size-value')) $('subtitle-font-size-value').textContent = `${subtitlePrefs.fontSize || 22}px`;
   paintPromptPreview();
   if (isOptionsTab) {
     $('start').hidden = true;
@@ -73,6 +79,55 @@ $('home-language').addEventListener('change', async () => {
     paintHome();
     tell(isOptionsTab ? '目标语言已保存' : '语言已保存');
   } catch (error) { paintHome(); tell(`保存失败：${error.message}`); }
+});
+
+async function saveSubtitlePrefs(patch) {
+  const fontSize = Math.max(14, Math.min(40, Math.round(Number(patch.fontSize ?? subtitlePrefs.fontSize) || 22)));
+  const showOriginal = typeof patch.showOriginal === 'boolean' ? patch.showOriginal : subtitlePrefs.showOriginal !== false;
+  subtitlePrefs = { showOriginal, fontSize };
+  await chrome.storage.local.set({ subtitlePrefs });
+  paintHome();
+}
+
+$('youtube-auto')?.addEventListener('change', async () => {
+  if (!config) { $('youtube-auto').checked = false; return; }
+  const enabled = $('youtube-auto').checked;
+  try {
+    if (enabled) {
+      const granted = await chrome.permissions.request({ origins: [YT_ORIGIN] });
+      if (!granted) {
+        $('youtube-auto').checked = false;
+        tell('未授予 YouTube 访问权限，未开启自动启用');
+        return;
+      }
+    }
+    const next = { ...config, youtubeAuto: enabled };
+    await chrome.storage.local.set({ config: next });
+    config = next;
+    await chrome.runtime?.sendMessage?.({ type: 'syncYouTubeAuto', enabled }).catch(() => {});
+    tell(enabled ? '已开启 YouTube 自动双语字幕' : '已关闭 YouTube 自动启用');
+  } catch (error) {
+    $('youtube-auto').checked = Boolean(config?.youtubeAuto);
+    tell(`设置失败：${error.message}`);
+  }
+});
+
+$('subtitle-show-original')?.addEventListener('change', async () => {
+  try {
+    await saveSubtitlePrefs({ showOriginal: $('subtitle-show-original').checked });
+    tell('字幕显示设置已保存');
+  } catch (error) { tell(`保存失败：${error.message}`); }
+});
+
+$('subtitle-font-size')?.addEventListener('input', () => {
+  if ($('subtitle-font-size-value')) $('subtitle-font-size-value').textContent = `${$('subtitle-font-size').value}px`;
+});
+
+$('subtitle-font-size')?.addEventListener('change', async () => {
+  try {
+    await saveSubtitlePrefs({ fontSize: Number($('subtitle-font-size').value) });
+    tell('字幕字体大小已保存');
+  } catch (error) { tell(`保存失败：${error.message}`); }
 });
 
 const values = () => Object.fromEntries(fields.map(id => [id, ($(id)?.value ?? defaults[id] ?? '').trim()]));
@@ -167,7 +222,7 @@ async function resetReaderForConfig(next) {
 }
 
 async function saveConfig() {
-  const next = values();
+  const next = { ...values(), ...(config?.youtubeAuto ? { youtubeAuto: true } : {}) };
   await resetReaderForConfig(next);
   await chrome.storage.local.set({ config: next });
   config = next;
@@ -209,8 +264,14 @@ async function authorize(action) {
 async function init() {
   try {
     populateLanguages();
-    const stored = await chrome.storage.local.get(['config', 'draft']);
+    const stored = await chrome.storage.local.get(['config', 'draft', 'subtitlePrefs']);
     config = stored.config;
+    if (stored.subtitlePrefs) {
+      subtitlePrefs = {
+        showOriginal: typeof stored.subtitlePrefs.showOriginal === 'boolean' ? stored.subtitlePrefs.showOriginal : true,
+        fontSize: Math.max(14, Math.min(40, Math.round(Number(stored.subtitlePrefs.fontSize) || 22)))
+      };
+    }
     const draft = stored.draft;
     const initial = draft?.values || config;
     if (initial) fields.forEach(id => { if ($(id)) $(id).value = fieldValue(initial, id); });

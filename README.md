@@ -45,14 +45,13 @@ npm run package
 ### Automated GitHub Release & Chrome Web Store Publishing
 
 - **CI** (`.github/workflows/ci.yml`): Runs tests, syntax checks, and builds `paraline.zip` on every push to `main` and pull request.
-- **Release** (`.github/workflows/release.yml`): Triggered on pushing a version tag `v*` (matching `extension/manifest.json` and `package.json`) or via manual `workflow_dispatch`:
+- **Release** (`.github/workflows/release.yml`): Triggered on publishing a GitHub Release (`release: [published]`), pushing a version tag `v*` (matching `extension/manifest.json` and `package.json`), or via manual `workflow_dispatch`:
   1. Verifies version consistency, runs `npm test` & `npm run check`, and packages `paraline-vX.Y.Z.zip` + `SHA256SUMS.txt`.
-  2. Creates a GitHub Release with auto-generated release notes and attached zip archives.
-  3. *(Optional)* Automatically uploads & publishes to the Chrome Web Store when the following repository Secrets are configured:
-     - `CHROME_EXTENSION_ID`
-     - `CHROME_CLIENT_ID`
-     - `CHROME_CLIENT_SECRET`
-     - `CHROME_REFRESH_TOKEN`
+  2. Creates or updates the GitHub Release with attached zip archives and checksums.
+  3. *(Optional, non-prerelease)* Automatically uploads & submits to the Chrome Web Store via **Chrome Web Store API v2** (`scripts/publish-cws.mjs`, idempotent per version) when the following repository Secrets are configured:
+     - `CHROME_PUBLISHER_ID` (from Chrome Web Store Developer Dashboard → Account)
+     - `CHROME_EXTENSION_ID` (32-char extension ID from the dashboard item URL)
+     - `CHROME_SERVICE_ACCOUNT_JSON` (Google Cloud Service Account JSON key linked under Developer Dashboard → Account, with **Chrome Web Store API** enabled)
 
 Release a new version:
 

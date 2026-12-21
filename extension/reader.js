@@ -308,8 +308,9 @@ export class ArticleReader {
     const host = this.doc.createElement('span');
     host.dataset.quietTranslate = 'translation';
     const style = this.win.getComputedStyle(block.node);
-    const heading = /^H[1-6]$/.test(block.node.tagName);
-    const scale = block.node.tagName === 'H1' ? 0.78 : heading ? 0.88 : 1;
+    const isArticleTitle = block.node.dataset?.testid === 'twitter-article-title';
+    const heading = /^H[1-6]$/.test(block.node.tagName) || isArticleTitle;
+    const scale = (block.node.tagName === 'H1' || isArticleTitle) ? 0.78 : heading ? 0.88 : 1;
     const baseSize = parseFloat(style?.fontSize || '16') || 16;
 
     host.style.setProperty('font-family', style?.fontFamily || 'inherit');

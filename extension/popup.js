@@ -1,7 +1,7 @@
 import { endpointURL, fetchModels, DEFAULT_SYSTEM_PROMPT, buildSystemPrompt } from './api.js';
 import { LANGUAGES } from './languages.js';
 const $ = id => document.getElementById(id);
-const fields = ['protocol', 'endpoint', 'key', 'model', 'language', 'systemPrompt'];
+const fields = ['protocol', 'endpoint', 'key', 'model', 'language', 'systemPrompt', 'temperature'];
 const defaults = { protocol: 'auto', language: '简体中文' };
 const YT_ORIGIN = 'https://www.youtube.com/*';
 let tabId, isOptionsTab = false, config, modelRequest, pending;
@@ -11,7 +11,11 @@ let activeIndex = -1;
 let initialized = false;
 let authorizing = false;
 let draftWrites = Promise.resolve();
-const tell = text => { $('status').textContent = text; };
+function setStatus(id, text, error = false) {
+  $(id).textContent = text;
+  $(id).classList.toggle('error', error);
+}
+const tell = (text, error) => setStatus('status', text, error);
 
 function showView(view) {
   closeModels();
@@ -30,6 +34,18 @@ function populateLanguages() {
     opt.textContent = lang;
     select.append(opt);
   }
+}
+
+function paintTemperature() {
+  const input = $('temperature');
+  const slider = $('temperature-slider');
+  const custom = input.value !== '';
+  slider.value = custom ? String(Number(input.value)) : '1';
+  slider.dataset.default = String(!custom);
+  slider.setAttribute('aria-valuetext', custom ? slider.value : '跟随接口默认');
+  $('temperature-mode').textContent = !input.validity.valid
+    ? '请输入 0–2 之间的数值，步进为 0.1'
+    : custom ? '自定义温度' : '跟随接口默认';
 }
 
 function paintPromptPreview() {
@@ -78,7 +94,7 @@ $('home-language').addEventListener('change', async () => {
     await persistDraft();
     paintHome();
     tell(isOptionsTab ? '目标语言已保存' : '语言已保存');
-  } catch (error) { paintHome(); tell(`保存失败：${error.message}`); }
+  } catch (error) { paintHome(); tell(`保存失败：${error.message}`, true); }
 });
 
 async function saveSubtitlePrefs(patch) {
@@ -97,7 +113,7 @@ $('youtube-auto')?.addEventListener('change', async () => {
       const granted = await chrome.permissions.request({ origins: [YT_ORIGIN] });
       if (!granted) {
         $('youtube-auto').checked = false;
-        tell('未授予 YouTube 访问权限，未开启自动启用');
+        tell('未授予 YouTube 访问权限，未开启自动启用', true);
         return;
       }
     }
@@ -108,7 +124,7 @@ $('youtube-auto')?.addEventListener('change', async () => {
     tell(enabled ? '已开启 YouTube 自动双语字幕' : '已关闭 YouTube 自动启用');
   } catch (error) {
     $('youtube-auto').checked = Boolean(config?.youtubeAuto);
-    tell(`设置失败：${error.message}`);
+    tell(`设置失败：${error.message}`, true);
   }
 });
 
@@ -116,7 +132,7 @@ $('subtitle-show-original')?.addEventListener('change', async () => {
   try {
     await saveSubtitlePrefs({ showOriginal: $('subtitle-show-original').checked });
     tell('字幕显示设置已保存');
-  } catch (error) { tell(`保存失败：${error.message}`); }
+  } catch (error) { tell(`保存失败：${error.message}`, true); }
 });
 
 $('subtitle-font-size')?.addEventListener('input', () => {
@@ -127,11 +143,15 @@ $('subtitle-font-size')?.addEventListener('change', async () => {
   try {
     await saveSubtitlePrefs({ fontSize: Number($('subtitle-font-size').value) });
     tell('字幕字体大小已保存');
-  } catch (error) { tell(`保存失败：${error.message}`); }
+  } catch (error) { tell(`保存失败：${error.message}`, true); }
 });
 
-const values = () => Object.fromEntries(fields.map(id => [id, ($(id)?.value ?? defaults[id] ?? '').trim()]));
-const fieldValue = (obj, id) => (obj?.[id] ?? defaults[id] ?? '');
+const normalizeValue = (id, value) => id === 'temperature' && value !== '' ? String(Number(value)) : value;
+const values = () => Object.fromEntries(fields.map(id => {
+  const value = ($(id)?.value ?? defaults[id] ?? '').trim();
+  return [id, normalizeValue(id, value)];
+}));
+const fieldValue = (obj, id) => normalizeValue(id, obj?.[id] ?? defaults[id] ?? '');
 const isSaved = () => config && fields.every(id => values()[id] === fieldValue(config, id));
 
 function persistDraft() {
@@ -192,7 +212,7 @@ async function loadModels() {
   modelRequest?.abort();
   const controller = new AbortController(); modelRequest = controller;
   $('fetch-models').disabled = true; $('fetch-models').textContent = '获取中…';
-  $('model-status').textContent = '正在获取模型…';
+  setStatus('model-status', '正在获取模型…');
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
     const result = await fetchModels(values(), controller.signal);
@@ -205,7 +225,7 @@ async function loadModels() {
   } catch (error) {
     if (modelRequest !== controller) return;
     pending = undefined; void persistDraft();
-    $('model-status').textContent = controller.signal.aborted ? '请求超时，请重试' : error.message;
+    setStatus('model-status', controller.signal.aborted ? '请求超时，请重试' : error.message, true);
   } finally {
     clearTimeout(timer);
     if (modelRequest === controller) {
@@ -239,6 +259,7 @@ async function authorize(action) {
   $('save').disabled = true;
   if (action === 'models') { $('fetch-models').disabled = true; $('fetch-models').textContent = '获取中…'; }
   try {
+    $('provider-status').textContent = '';
     const current = values();
     if (!current.key) throw new Error('请先填写 API Key。');
     const origin = `${new URL(endpointURL(current.endpoint, current.protocol)).origin}/*`;
@@ -253,7 +274,7 @@ async function authorize(action) {
     if (action === 'models') await loadModels(); else await saveConfig();
   } catch (error) {
     pending = undefined; void persistDraft();
-    if (action === 'models') $('model-status').textContent = error.message;
+    if (action === 'models') setStatus('model-status', error.message, true);
     else $('provider-status').textContent = error.message;
   } finally {
     authorizing = false; $('save').disabled = false;
@@ -275,6 +296,7 @@ async function init() {
     const draft = stored.draft;
     const initial = draft?.values || config;
     if (initial) fields.forEach(id => { if ($(id)) $(id).value = fieldValue(initial, id); });
+    paintTemperature();
     models = draft?.models || []; pending = draft?.pending;
     if (models.length) $('model-status').textContent = `已获取 ${models.length} 个模型`;
     $('draft-status').textContent = isSaved() ? '已保存' : draft ? '未保存' : '';
@@ -297,6 +319,8 @@ async function init() {
 $('settings').addEventListener('input', event => {
   if (!initialized) return;
   if (['endpoint', 'key', 'protocol'].includes(event.target.id)) resetModels();
+  if (event.target.id === 'temperature-slider') $('temperature').value = event.target.value;
+  if (event.target.id === 'temperature' || event.target.id === 'temperature-slider') paintTemperature();
   if (event.target.id === 'systemPrompt') paintPromptPreview();
   void persistDraft();
 });
@@ -311,12 +335,17 @@ $('use-default-prompt')?.addEventListener('click', () => {
   void persistDraft();
   $('systemPrompt').focus();
 });
+$('reset-temperature').addEventListener('click', () => {
+  $('temperature').value = '';
+  paintTemperature();
+  void persistDraft();
+});
 $('reset-prompt').addEventListener('click', () => {
   $('systemPrompt').value = '';
   paintPromptPreview();
   void persistDraft();
 });
-$('settings').addEventListener('submit', event => { event.preventDefault(); void authorize('save'); });
+$('settings').addEventListener('submit', event => { event.preventDefault(); if ($('temperature').reportValidity()) void authorize('save'); });
 $('fetch-models').addEventListener('click', () => authorize('models'));
 $('toggle-models').addEventListener('click', () => {
   if ($('model-list').hidden) { $('model').focus(); showModels(); } else closeModels();
@@ -353,9 +382,9 @@ async function command(type) {
     const state = await chrome.tabs.sendMessage(tabId, { type }); paintReader(state);
     if (type === 'start') {
       if (state.running) window.close();
-      else tell(state.status || '未能启动翻译，请重试。');
+      else tell(state.status || '未能启动翻译，请重试。', true);
     }
-  } catch (error) { tell(error.message.includes('保存') ? error.message : '无法操作此页面，请打开普通网页文章。'); }
+  } catch (error) { tell(error.message.includes('保存') ? error.message : '无法操作此页面，请打开普通网页文章。', true); }
 }
 for (const type of ['start', 'restore']) $(type).addEventListener('click', () => command(type));
 

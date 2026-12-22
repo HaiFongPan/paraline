@@ -218,6 +218,54 @@ test('设置页展示多语言选项与当前预置 Prompt，支持一键填入�
   }
 });
 
+test('设置页开放采样温度：暂存、保存、滑块同步、恢复默认并兼容旧配置', async () => {
+  const storage = { config: { endpoint: 'https://example.com/v1', key: 'test-key', model: 'test-model', language: '简体中文' } };
+  const first = await setup(async () => [], { storage });
+  try {
+    first.$('open-provider').click();
+    assert.equal(first.$('temperature').value, '');
+    assert.equal(first.$('temperature-mode').textContent, '跟随接口默认');
+    assert.equal(first.$('temperature-slider').dataset.default, 'true');
+
+    first.input('temperature', '0.70');
+    await tick();
+    assert.equal(storage.draft.values.temperature, '0.7');
+    assert.equal(first.$('temperature-slider').value, '0.7');
+    assert.equal(first.$('temperature-mode').textContent, '自定义温度');
+
+    first.input('temperature-slider', '0.3');
+    await tick();
+    assert.equal(first.$('temperature').value, '0.3');
+    assert.equal(storage.draft.values.temperature, '0.3');
+
+    first.$('settings').dispatchEvent(new first.win.Event('submit', { cancelable: true }));
+    await tick();
+    assert.equal(storage.config.temperature, '0.3');
+  } finally {
+    first.dom.window.close();
+  }
+
+  const second = await setup(async () => [], { storage });
+  try {
+    second.$('open-provider').click();
+    assert.equal(second.$('temperature').value, '0.3');
+    assert.equal(second.$('temperature-slider').value, '0.3');
+    assert.equal(second.$('temperature-mode').textContent, '自定义温度');
+
+    second.$('reset-temperature').click();
+    await tick();
+    assert.equal(second.$('temperature').value, '');
+    assert.equal(second.$('temperature-mode').textContent, '跟随接口默认');
+    assert.equal(storage.draft.values.temperature, '');
+
+    second.$('settings').dispatchEvent(new second.win.Event('submit', { cancelable: true }));
+    await tick();
+    assert.equal(storage.config.temperature, '');
+  } finally {
+    second.dom.window.close();
+  }
+});
+
 test('设置页支持 YouTube 自动启用授权、显示原语言与默认字幕字号保存', async () => {
   const requested = [];
   const storage = { config: { endpoint: 'https://example.com/v1', key: 'test-key', model: 'test-model', language: '简体中文' } };

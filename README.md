@@ -19,7 +19,7 @@ Stream parallel bilingual article translations using your own OpenAI-compatible 
 - **Article Body Only**: Extracts the main article (`<article>` / `<main>`) while filtering out navigation, sidebars, metadata lists, code blocks, and related-post cards.
 - **Zero Layout Breakage**: Mounts closed Shadow DOM `<span>` hosts inside original text blocks so parent CSS Grid / Flexbox layouts, prose `max-width`, and adjacent-sibling selectors remain intact. Preserves inline bold, italic, links, and opaque `<code>` tags safely without executing untrusted HTML.
 - **One-Click Toggle (Dia & Chrome Friendly)**: No popup chrome window — click the toolbar icon to toggle bilingual reading immediately; configuration opens in a clean dedicated tab, with quick language switching and settings access in the floating status pill.
-- **12 Target Languages & Transparent Prompting**: Supports 简体中文, 繁體中文, English, 日本語, 한국어, Français, Deutsch, Español, Português, Русский, Italiano, and العربية (RTL). View the built-in default prompt and full system protocol directly in Settings.
+- **12 Target Languages, Adjustable Temperature & Transparent Prompting**: Supports 简体中文, 繁體中文, English, 日本語, 한국어, Français, Deutsch, Español, Português, Русский, Italiano, and العربية (RTL). View the built-in default prompt and full system protocol directly in Settings, and optionally set a sampling temperature (leave blank to use the API default).
 
 ## Installation (Unpacked / Development)
 
@@ -70,5 +70,5 @@ git push origin v1.5.0
 - **三协议自带接口（BYOK）**：支持 **OpenAI Chat Completions**（`/chat/completions`）、**OpenAI Responses**（`/responses`）与 **Anthropic Messages**（`/messages`），可按地址自动识别或在设置页手动选择，兼容云端服务与本机模型。
 - **极速逐段流式输出**：每段独立走 SSE 流式翻译（并发 3、视口内从上到下优先），低首字延迟、边读边流畅展开，离屏不抢占请求。
 - **只译文章主体、不破坏排版**：精准过滤导航、侧栏元信息、代码块和相关文章卡片；译文以封闭 Shadow DOM 挂在原块元素内部，不破坏页面 Grid/Flex 布局，保留链接、加粗、斜体与行内代码。
-- **一键直达无小窗**：移除 `default_popup`，点击工具栏图标直接开启/关闭翻译（在 Dia 浏览器中彻底避免带交通灯的弹窗）；设置页以独立标签页打开，支持 **12 种目标语言**，可直接查看并微调预置默认 Prompt 与完整系统提示词。
+- **一键直达无小窗**：移除 `default_popup`，点击工具栏图标直接开启/关闭翻译（在 Dia 浏览器中彻底避免带交通灯的弹窗）；设置页以独立标签页打开，支持 **12 种目标语言**，可直接查看并微调预置默认 Prompt 与完整系统提示词，并可设置采样温度（留空跟随接口默认）。
 - **隐私与安全**：无任何第三方中转或统计，API Key 仅保存在本机 `chrome.storage.local`；详见 [PRIVACY.md](./PRIVACY.md)。

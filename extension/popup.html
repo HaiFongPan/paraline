@@ -6,30 +6,55 @@
 <header><div class="brand"><img class="brand-icon" src="icons/icon48.png" alt="" width="26" height="26"><h1>Paraline</h1></div><span class="tag">平行静读</span></header>
 <main>
 <section id="home-view" hidden aria-label="阅读">
+<div class="spread">
+<div class="column">
+<h2>双语阅读</h2>
 <div class="intro home-intro"><p>点击工具栏图标即可开启或关闭当前文章的双语阅读，或在 YouTube 视频页启用双语字幕。</p></div>
 <div class="service-summary"><div><span class="summary-label">当前模型</span><strong id="current-model"></strong></div><button id="open-provider" class="link">修改服务 ›</button></div>
 <button id="draft-notice" class="draft-notice" hidden>有未保存的草稿 · 继续编辑</button>
 <div class="language-row home-language"><label for="home-language">目标语言</label><select id="home-language"><option>简体中文</option><option>繁體中文</option><option>English</option><option>日本語</option><option>한국어</option><option>Français</option><option>Deutsch</option><option>Español</option><option>Português</option><option>Русский</option><option>Italiano</option><option>العربية</option></select></div>
-<div class="yt-card" aria-label="YouTube 双语字幕设置">
-<div class="yt-card-title">YouTube 双语字幕</div>
+</div>
+<div class="column yt-card" aria-label="YouTube 双语字幕设置">
+<h2>YouTube 双语字幕</h2>
 <label class="toggle-row" for="youtube-auto"><span>打开视频时自动启用</span><input id="youtube-auto" class="toggle-input" type="checkbox"></label>
 <label class="toggle-row" for="subtitle-show-original"><span>显示原语言（中上英下）</span><input id="subtitle-show-original" class="toggle-input" type="checkbox" checked></label>
 <div class="range-row"><div class="label-row"><label for="subtitle-font-size">默认字体大小</label><span id="subtitle-font-size-value" class="range-val">22px</span></div><input id="subtitle-font-size" class="range-input" type="range" min="14" max="40" step="1" value="22"></div>
 <p class="hint">也可在 YouTube 播放器字幕按钮旁实时调整。</p>
 </div>
+</div>
 <div class="reader"><div class="actions"><button id="start" class="primary">开启双语阅读</button></div><div class="reader-bottom"><p id="status" role="status" aria-live="polite"></p><button id="restore" class="link">恢复原文</button></div></div>
 </section>
 <section id="provider-view" hidden aria-label="翻译服务">
+<div class="provider-head">
 <button id="back-home" class="link back" hidden>‹ 返回</button>
-<div class="intro"><h2>翻译服务</h2></div>
+<h2>翻译服务</h2>
+</div>
 <form id="settings">
 <fieldset id="fields" disabled>
+<div class="spread">
+<div class="column">
+<h3>连接与模型</h3>
 <div class="field"><label for="protocol">接口协议</label><select id="protocol" class="full-select"><option value="auto">自动识别</option><option value="chat">OpenAI Chat Completions</option><option value="responses">OpenAI Responses</option><option value="anthropic">Anthropic Messages</option></select></div>
 <div class="field"><label for="endpoint">接口地址</label><input id="endpoint" type="url" placeholder="https://api.openai.com/v1" required spellcheck="false"></div>
 <div class="field"><label for="key">API Key</label><input id="key" type="password" placeholder="sk-..." autocomplete="off" required></div>
 <div class="field"><div class="label-row"><label for="model">翻译模型</label><button id="fetch-models" type="button" class="link">获取模型</button></div>
 <div class="combobox"><div class="model-control"><input id="model" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="model-list" autocomplete="off" placeholder="输入或选择模型" required spellcheck="false"><button id="toggle-models" type="button" aria-label="展开模型列表" tabindex="-1"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div><div id="model-list" role="listbox" aria-label="可用模型" hidden></div></div>
 <p id="model-status" class="hint" role="status" aria-live="polite"></p></div>
+</div>
+<div class="column">
+<h3>翻译偏好</h3>
+<div class="field temperature-field">
+  <div class="label-row">
+    <label for="temperature">采样温度</label>
+    <button id="reset-temperature" type="button" class="link">使用默认值</button>
+  </div>
+  <div class="temperature-control">
+    <input id="temperature-slider" class="range-input" type="range" min="0" max="2" step="0.1" aria-label="采样温度滑块" aria-describedby="temperature-mode">
+    <input id="temperature" type="number" min="0" max="2" step="0.1" placeholder="默认" aria-describedby="temperature-mode temperature-hint">
+  </div>
+  <span id="temperature-mode" role="status">跟随接口默认</span>
+  <p id="temperature-hint" class="hint">留空使用接口默认。数值越低，输出越稳定，越高越发散。范围 0–2，Anthropic 上限为 1。</p>
+</div>
 <div class="field prompt-field">
 <div class="label-row"><label for="systemPrompt">System Prompt <span>可选</span></label><div class="prompt-actions"><button id="use-default-prompt" type="button" class="link">填入微调</button><span class="dot-sep" aria-hidden="true">·</span><button id="reset-prompt" type="button" class="link">恢复默认</button></div></div>
 <textarea id="systemPrompt" rows="3" maxlength="8000" placeholder="留空使用下方预置 Prompt"></textarea>
@@ -42,8 +67,10 @@
 <pre id="full-prompt-preview"></pre>
 </details>
 </div>
+</div>
+</div>
 <input id="language" type="hidden" value="简体中文">
-<div class="save-row"><span id="draft-status"></span><button id="save" type="submit" class="secondary">保存设置</button></div>
+<div class="save-row"><span id="draft-status"></span><button id="save" type="submit" class="primary">保存设置</button></div>
 </fieldset>
 </form>
 <p id="provider-status" class="hint" role="status" aria-live="polite"></p>

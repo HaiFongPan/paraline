@@ -232,6 +232,43 @@ test('默认携带 enable_thinking:false；400 不兼容时自动降级并缓存
   assert.equal('enable_thinking' in seen[2], false);
 });
 
+test('可选 temperature 按协议写入请求体，留空保持接口默认并按协议上限收敛', async () => {
+  const payload = { title: '', section: '', context: '', id: 'b0p0', html: 'Hello' };
+  const seen = [];
+  const capture = async (url, init) => {
+    const body = JSON.parse(init.body);
+    seen.push({ url, body });
+    if (url.endsWith('/messages')) {
+      return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: '译文' }] });
+    }
+    if (url.endsWith('/responses')) {
+      return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '译文' }] }] });
+    }
+    return Response.json({ choices: [{ message: { content: '译文' } }] });
+  };
+
+  await translate({ endpoint: 'https://example.com/v1', key: 'k', model: 'm', temperature: '0' }, payload, undefined, capture);
+  await translate({ endpoint: 'https://example.com/v1', key: 'k', model: 'm', temperature: '' }, payload, undefined, capture);
+  await translate({ endpoint: 'https://example.com/v1', key: 'k', model: 'm', temperature: '0.7' }, payload, undefined, capture);
+  await translate({ endpoint: 'https://example.com/v1', key: 'k', model: 'm', temperature: '3' }, payload, undefined, capture);
+  await translate({ endpoint: 'https://example.com/v1', key: 'k', model: 'm', temperature: 'abc' }, payload, undefined, capture);
+  assert.equal(seen[0].body.temperature, 0);
+  assert.equal('temperature' in seen[1].body, false);
+  assert.equal(seen[2].body.temperature, 0.7);
+  assert.equal(seen[3].body.temperature, 2);
+  assert.equal('temperature' in seen[4].body, false);
+
+  seen.length = 0;
+  await translate({ endpoint: 'https://example.com/v1', protocol: 'responses', key: 'k', model: 'm', temperature: '1.25' }, payload, undefined, capture);
+  assert.equal(seen[0].body.temperature, 1.25);
+
+  seen.length = 0;
+  await translate({ endpoint: 'https://example.com/v1', protocol: 'anthropic', key: 'k', model: 'm', temperature: '1.6' }, payload, undefined, capture);
+  await translate({ endpoint: 'https://example.com/v1', protocol: 'anthropic', key: 'k', model: 'm', temperature: '0.2' }, payload, undefined, capture);
+  assert.equal(seen[0].body.temperature, 1);
+  assert.equal(seen[1].body.temperature, 0.2);
+});
+
 test('流式翻译逐块回调、过滤跨分片 <think> 块并兼容 JSON 降级响应', async () => {
   resetCapabilityCache();
   const config = { endpoint: 'https://stream.example.com/v1', key: 'test-key', model: 'qwen3', language: '简体中文' };

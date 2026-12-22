@@ -210,8 +210,18 @@ function buildAuthHeaders(protocol, key, includeJson = true) {
 
 const REASONING_MODEL_RE = /(^|\/)(o[1-9]|gpt-5|codex|deepseek-r|qwq|gemini-2\.5|gemini-3)/i;
 
+function configuredTemperature(config, protocol) {
+  const raw = config?.temperature;
+  if (raw === '' || raw === null || raw === undefined) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return null;
+  const max = protocol === 'anthropic' ? 1 : 2;
+  return Math.min(max, Math.max(0, value));
+}
+
 function buildRequestBody(protocol, config, systemPrompt, turns, { stream, includeNoThinking }) {
   const model = config.model.trim();
+  const temperature = configuredTemperature(config, protocol);
   if (protocol === 'responses') {
     const body = {
       model,
@@ -219,25 +229,29 @@ function buildRequestBody(protocol, config, systemPrompt, turns, { stream, inclu
       instructions: systemPrompt,
       input: turns
     };
+    if (temperature !== null) body.temperature = temperature;
     if (includeNoThinking && REASONING_MODEL_RE.test(model)) {
       body.reasoning = { effort: 'minimal' };
     }
     return body;
   }
   if (protocol === 'anthropic') {
-    return {
+    const body = {
       model,
       max_tokens: 4096,
       stream,
       system: systemPrompt,
       messages: turns
     };
+    if (temperature !== null) body.temperature = temperature;
+    return body;
   }
   const body = {
     model,
     stream,
     messages: [{ role: 'system', content: systemPrompt }, ...turns]
   };
+  if (temperature !== null) body.temperature = temperature;
   if (includeNoThinking) body.enable_thinking = false;
   return body;
 }
